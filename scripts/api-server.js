@@ -20,6 +20,7 @@ const path = require('path');
 const mysql = require('mysql2/promise');
 const { createApiApp } = require('./lib/api/api-app');
 const { RacecardRepository } = require('./lib/api/racecard-repository');
+const { ResearchRepository } = require('./lib/api/research-repository');
 
 const CONFIG_PATH = path.join(__dirname, '../config/api.config.js');
 
@@ -37,7 +38,9 @@ function loadApiConfig() {
 function main() {
   const cfg = loadApiConfig();
   const pool = mysql.createPool({ ...cfg.mysql, charset: 'UTF8MB4_UNICODE_CI', connectionLimit: 4, waitForConnections: true });
-  const app = createApiApp({ repository: new RacecardRepository({ pool }) });
+  // 調べもの用の集計が重くなりすぎないよう、1回の SELECT は10秒で打ち切る
+  pool.pool.on('connection', (conn) => conn.query('SET SESSION max_execution_time = 10000'));
+  const app = createApiApp({ repository: new RacecardRepository({ pool }), research: new ResearchRepository({ pool }) });
   const server = app.listen(cfg.port, cfg.host, () => {
     console.log(`[api] listening on http://${cfg.host}:${cfg.port} (db=${cfg.mysql.database})`);
   });

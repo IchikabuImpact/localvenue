@@ -6,9 +6,15 @@ module.exports = {
   port: 8132,
   mysql: {
     host: 'localhost',
-    user: 'localvenue_dev',
+    // 調べもの用の窓口（/upsets /trends /horse）もあるので、SELECT だけを許したユーザーを推奨
+    //   CREATE USER 'localvenue_ro'@'localhost' IDENTIFIED BY '...' WITH MAX_USER_CONNECTIONS 4;
+    //   GRANT SELECT ON localvenue_dev.* TO 'localvenue_ro'@'localhost';
+    user: 'localvenue_ro',
     password: 'YOUR_PASSWORD',
     database: 'localvenue_dev',
+    // 同じPCの MySQL には Unix ソケットでつなぐ（mysql2 3.2x は TCP の caching_sha2_password で
+    // RSA 公開鍵の取得を既定で拒むため、TLS なしの TCP では認証に失敗することがある）
+    socketPath: '/var/run/mysqld/mysqld.sock',
     port: 3306,
   },
 };

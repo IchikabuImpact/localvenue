@@ -8,6 +8,15 @@ const {
   buildRacecardText,
   parseRacecardQuery,
 } = require('./racecard-text');
+const {
+  RESEARCH_USAGE,
+  buildHorseText,
+  buildTrendsText,
+  buildUpsetsText,
+  parseHorseQuery,
+  parseTrendsQuery,
+  parseUpsetsQuery,
+} = require('./research-text');
 
 // 日本語を \u に変換せず UTF-8 のまま返す。charset を明示してブラウザでも文字化けしないようにする
 function sendJson(res, status, body) {
@@ -34,13 +43,53 @@ function usageResponse(res, req, status = 200, error = null) {
 }
 
 /**
- * @param {{ repository: import('./racecard-repository').RacecardRepository, logger?: Console }} deps
+ * 調べもの用の窓口を1つ作る。parse が引数を読み、run が DB を読み、build が文章を作る。
  */
-function createApiApp({ repository, logger = console }) {
+function researchRoute({ repository, parse, run, build, logger, now }) {
+  return async (req, res) => {
+    try {
+      const venues = await repository.findVenues();
+      const q = parse(req.query, venues, { now: now() });
+      if (!q.ok) {
+        if (wantsText(req)) return sendText(res, 400, `エラー: ${q.error}\n\n${RESEARCH_USAGE}\n`);
+        return sendJson(res, 400, { ok: false, error: q.error, usage: RESEARCH_USAGE });
+      }
+      const rows = await run(q);
+      const text = build(q, rows, venues);
+      if (wantsText(req)) return sendText(res, 200, text);
+      return sendJson(res, 200, { ok: true, query: q, rows, text });
+    } catch (e) {
+      logger.error(`[api] ${req.path} failed:`, e);
+      if (wantsText(req)) return sendText(res, 500, 'エラー: サーバーで問題が起きました\n');
+      return sendJson(res, 500, { ok: false, error: 'サーバーで問題が起きました' });
+    }
+  };
+}
+
+/**
+ * @param {{
+ *   repository: import('./racecard-repository').RacecardRepository,
+ *   research?: import('./research-repository').ResearchRepository,
+ *   logger?: Console,
+ *   now?: () => Date,
+ * }} deps
+ */
+function createApiApp({ repository, research = null, logger = console, now = () => new Date() }) {
   const app = express();
   app.disable('x-powered-by');
 
-  app.get('/', (req, res) => usageResponse(res, req));
+  app.get('/', (req, res) => {
+    if (!research) return usageResponse(res, req);
+    if (wantsText(req)) return sendText(res, 200, `${USAGE}\n\n${RESEARCH_USAGE}\n`);
+    return sendJson(res, 200, { ok: true, usage: USAGE, research_usage: RESEARCH_USAGE });
+  });
+
+  if (research) {
+    const route = (parse, run, build) => researchRoute({ repository, parse, run, build, logger, now });
+    app.get('/upsets', route(parseUpsetsQuery, (q) => research.findUpsets(q), buildUpsetsText));
+    app.get('/trends', route(parseTrendsQuery, (q) => research.findTrends(q), buildTrendsText));
+    app.get('/horse', route(parseHorseQuery, (q) => research.findHorseRuns(q.name, q.limit), buildHorseText));
+  }
 
   app.get('/racecard', async (req, res) => {
     try {

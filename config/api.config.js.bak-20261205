@@ -1,0 +1,12 @@
+// 出馬表API専用の設定（git管理外）。開発用DBを読む。見本は config/api.config.sample.js
+module.exports = {
+  "host": "0.0.0.0",
+  "port": 8132,
+  "mysql": {
+    "host": "localhost",
+    "user": "localvenue_dev",
+    "password": "331155",
+    "database": "localvenue_dev",
+    "port": 3306
+  }
+};
