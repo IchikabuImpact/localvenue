@@ -137,14 +137,17 @@ function parseHorseQuery(query) {
   return { ok: true, name, limit: parseLimit(query, 10) };
 }
 
-/** race_id（YYYYMMDDRRBB）から「11/3(火) 大井11R」を作る */
+/**
+ * race_id（YYYYMMDDRRBB）から「2026年11月3日(火) 大井11R」を作る。
+ * 年を省くと、小さいモデルが勝手に年を補って間違えることがあるので、年まで書く。
+ */
 function raceLabel(raceId, venues) {
   const id = String(raceId);
-  const m = Number(id.slice(4, 6)), d = Number(id.slice(6, 8));
+  const y = Number(id.slice(0, 4)), m = Number(id.slice(4, 6)), d = Number(id.slice(6, 8));
   const wd = formatDateJa(id.slice(0, 8)).match(/（(.)）/)[1];
   const code = Number(id.slice(10, 12));
   const venue = venues.find((v) => v.code === code)?.name || `馬場${code}`;
-  return `${m}/${d}(${wd}) ${venue}${Number(id.slice(8, 10))}R`;
+  return `${y}年${m}月${d}日(${wd}) ${venue}${Number(id.slice(8, 10))}R`;
 }
 
 function raceDetail(r) {

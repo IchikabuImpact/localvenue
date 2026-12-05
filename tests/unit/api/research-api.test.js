@@ -65,7 +65,7 @@ test('splitQuinella and raceLabel decode the numbers', () => {
   assert.deepEqual(splitQuinella(612), [6, 12]);
   assert.deepEqual(splitQuinella(1012), [10, 12]);
   assert.deepEqual(splitQuinella(102), [1, 2]);
-  assert.equal(raceLabel('202611031120', VENUES), '11/3(火) 大井11R');
+  assert.equal(raceLabel('202611031120', VENUES), '2026年11月3日(火) 大井11R');
 });
 
 const UPSET_ROW = {
@@ -77,7 +77,7 @@ test('texts read naturally and say when nothing matched', () => {
   const uq = parseUpsetsQuery({ month: '202611' }, VENUES, { now: NOW });
   const u = buildUpsetsText(uq, [UPSET_ROW], VENUES);
   assert.match(u, /^2026年11月の単勝で10,000円以上の配当（配当の高い順、1件）/);
-  assert.match(u, /1\. 11\/3\(火\) 大井11R Ｃ２ 1200m 良: 単勝 11,920円（9番人気）/);
+  assert.match(u, /1\. 2026年11月3日\(火\) 大井11R Ｃ２ 1200m 良: 単勝 11,920円（9番人気）/);
   assert.match(u, /1着 7番 アナバ（騎手 山田 \/ 調教師 田中 \/ 父 ベーカバド）/);
   assert.match(buildUpsetsText(uq, [], VENUES), /該当するレースはありませんでした/);
 
@@ -87,7 +87,7 @@ test('texts read naturally and say when nothing matched', () => {
 
   const h = buildHorseText({ name: 'アナバ' }, [{ raceId: '202611031120', position: 1, fieldSize: 12, jockey: '山田', trainer: '田中', sire: 'ベーカバド', title: 'Ｃ２', distance: 1200, trackCondition: '良', winPayout: 11920, winPopularity: 9 }], VENUES);
   assert.match(h, /父 ベーカバド \/ 調教師 田中/);
-  assert.match(h, /- 11\/3\(火\) 大井11R Ｃ２ 1200m 良: 1着\/12頭 単勝11,920円（9番人気） 騎手 山田/);
+  assert.match(h, /- 2026年11月3日\(火\) 大井11R Ｃ２ 1200m 良: 1着\/12頭 単勝11,920円（9番人気） 騎手 山田/);
   assert.match(buildHorseText({ name: 'ナイウマ' }, [], VENUES), /見つかりませんでした/);
 });
 
