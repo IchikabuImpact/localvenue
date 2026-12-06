@@ -2,8 +2,8 @@
 /**
  * fetch-sire-master.js
  * 出馬表に出てくる父（racing_form.sire）を、JBIS の馬ID（10桁）で1頭1行の sire_master にまとめる。
- * あわせて JBIS の種牡馬成績「年代別」AEI を sire_aei_yearly に保存し、
- * 地方平地AEIの「今の勢い」（今年 ÷ 過去3年の平均）を sire_master に入れる。
+ * あわせて JBIS の種牡馬成績「年代別」AEI を sire_aei_yearly に保存する。
+ * 「今の勢い」（地方平地AEI 今年 ÷ 過去3年の平均）は sire_aei_yearly から計算する（ログにも出す）。
  *
  * IDの引き方:
  *   1. sire_master に同じ form_name があればそれを使う
@@ -164,12 +164,7 @@ async function main() {
           const history = parseSireAeiHistory(await fetchJbis(buildSireRecordUrl(sire.jbisId)));
           await saveSireAeiHistory(conn, sire.jbisId, history);
           const m = computeAeiMomentum(history, { year: thisYear });
-          await conn.execute(
-            `UPDATE sire_master
-                SET aei_year = ?, local_aei = ?, local_aei_base = ?, local_aei_momentum = ?, aei_fetched_at = NOW()
-              WHERE jbis_id = ?`,
-            [thisYear, m.current, m.baseAvg, m.ratio, sire.jbisId]
-          );
+          await conn.execute('UPDATE sire_master SET aei_fetched_at = NOW() WHERE jbis_id = ?', [sire.jbisId]);
           stats.aei += 1;
           const ratio = m.ratio === null ? '-' : m.ratio.toFixed(2);
           console.log(`[OK] ${formName} → ${sire.jbisId} (${sire.method}) 地方AEI ${m.current ?? '-'} / 過去平均 ${m.baseAvg === null ? '-' : m.baseAvg.toFixed(2)} = 勢い ${ratio}`);

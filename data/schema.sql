@@ -368,11 +368,12 @@ CREATE TABLE `sire_ranking` (
 
 --
 -- Table structure for table `sire_master`
--- 種牡馬マスター（1頭1行）。主キーは JBIS の馬ID（10桁、例 0001155349）。
--- form_name は出馬表（racing_form.sire）の表記。sire_name は JBIS の表記（国名付き）。
--- 生年月日・父・母は JBIS の基本情報ページから取る。
--- match_method: ranking / search / manual（manual は取り込み直しても上書きしない）
--- local_aei_* は「今の勢い」= aei_year の地方平地AEI ÷ その前3年の平均
+-- 種牡馬マスター（1頭1行）。主キーは JBIS の馬ID（10桁、例 0001155349 = キタサンブラック）。
+-- sire_name は JBIS の表記（国名付き、例 ヘニーヒューズ(USA)）。form_name は出馬表（racing_form.sire）の表記。
+-- 生年月日・父・母は JBIS の基本情報ページ（/horse/<jbis_id>/）から取る。
+-- 行の作られ方（match_method）:
+--   ranking = 種牡馬ランキング取得時に ID と名前だけで作った / search = JBIS 馬名検索で見つけた / manual = 手で直した（上書きしない）
+-- 年ごとの成績は sire_aei_yearly。「今の勢い」はそこから計算し、このテーブルには持たない。
 --
 
 DROP TABLE IF EXISTS `sire_master`;
@@ -387,24 +388,22 @@ CREATE TABLE `sire_master` (
   `father_jbis_id` char(10) DEFAULT NULL,
   `mother_name` varchar(255) DEFAULT NULL,
   `mother_jbis_id` char(10) DEFAULT NULL,
-  `profile_fetched_at` datetime DEFAULT NULL,
   `match_method` varchar(16) NOT NULL,
-  `aei_year` int DEFAULT NULL,
-  `local_aei` decimal(6,2) DEFAULT NULL,
-  `local_aei_base` decimal(6,2) DEFAULT NULL,
-  `local_aei_momentum` decimal(6,3) DEFAULT NULL,
+  `profile_fetched_at` datetime DEFAULT NULL,
   `aei_fetched_at` datetime DEFAULT NULL,
   `created_at` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `updated_at` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`jbis_id`),
-  UNIQUE KEY `uq_sire_master_form_name` (`form_name`)
+  UNIQUE KEY `uq_sire_master_form_name` (`form_name`),
+  KEY `idx_sire_master_father` (`father_jbis_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
 -- Table structure for table `sire_aei_yearly`
--- JBIS 種牡馬成績「年代別」の年ごとの順位と AEI。
--- division: total / central_total / central_flat / local_flat / central_turf / central_dirt
+-- JBIS 種牡馬成績「年代別」（/horse/<jbis_id>/sire/record/）の年ごとの順位と AEI。jbis_id は sire_master と同じ。
+-- division: total=サラ総合 / central_total=中央総合 / central_flat=中央平地 / local_flat=地方平地 / central_turf=中央芝 / central_dirt=中央ダート
+-- その年の値は年の途中でも更新される（取り直すと上書き）
 --
 
 DROP TABLE IF EXISTS `sire_aei_yearly`;
