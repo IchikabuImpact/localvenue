@@ -11,6 +11,8 @@
  * Usage:
  *   node scripts/fetch-sire-details.js [--limit=50] [--aei-max-age-days=25] [--max-fetch=N] [--refresh-profile] [--dry-run]
  *   node scripts/fetch-sire-details.js --id=0001155349[,0001028940]   # 指定した馬だけ（期限に関係なく取る）
+ *   node scripts/fetch-sire-details.js --bms [--bms-days=365]         # 出馬表に母父として出てくる馬の BMS成績を取る
+ *     （--bms のときは種牡馬成績は取らない。基本情報が無ければそれも取る。--id と一緒に使うと、その馬の BMS成績も取る）
  *
  * JBIS へのアクセスは jbis-throttle（7〜9秒に1回）を守る。1頭あたり最大2回（基本情報・成績）。
  */
@@ -37,14 +39,18 @@ async function main() {
   // --id 指定のときは期限に関係なく取り直す
   const refreshProfile = process.argv.includes('--refresh-profile') || Boolean(jbisIds);
   const aeiMaxAgeDays = jbisIds ? -1 : Number(getOpt('aei-max-age-days', '25'));
+  const bms = process.argv.includes('--bms');
+  const bmsDays = Number(getOpt('bms-days', '365'));
+  // --bms だけなら種牡馬成績は取らない。--id 指定なら両方取る
+  const sire = !bms || Boolean(jbisIds);
 
   const config = require('../config/config.js');
   const conn = await mysql.createConnection({ ...config.mysql, charset: 'utf8mb4' });
   const jbis = createJbisFetcher();
-  const stats = { total: 0, profile: 0, aei: 0, errors: 0 };
+  const stats = { total: 0, profile: 0, aei: 0, bms: 0, errors: 0 };
 
   try {
-    const rows = await listSiresNeedingDetails(conn, { limit, aeiMaxAgeDays, refreshProfile, jbisIds });
+    const rows = await listSiresNeedingDetails(conn, { limit, aeiMaxAgeDays, refreshProfile, jbisIds, bms, bmsDays });
     console.log(`[INFO] 対象 ${rows.length} 頭`);
 
     for (const row of rows) {
@@ -55,15 +61,16 @@ async function main() {
       stats.total += 1;
       const label = `${row.jbis_id} ${row.sire_name}`;
       if (dryRun) {
-        const need = detailsNeeded(row, { aeiMaxAgeDays, refreshProfile });
-        console.log(`[DRY] ${label} 基本情報:${need.profile ? '取る' : '-'} AEI:${need.aei ? '取る' : '-'}`);
+        const need = detailsNeeded(row, { aeiMaxAgeDays, refreshProfile, sire, bms });
+        console.log(`[DRY] ${label} 基本情報:${need.profile ? '取る' : '-'} AEI:${need.aei ? '取る' : '-'} BMS:${need.bms ? '取る' : '-'}`);
         continue;
       }
       try {
-        const r = await fetchSireDetails(conn, row, { fetchJbis: jbis.fetchJbis, aeiMaxAgeDays, refreshProfile });
+        const r = await fetchSireDetails(conn, row, { fetchJbis: jbis.fetchJbis, aeiMaxAgeDays, refreshProfile, sire, bms });
         if (r.profile) stats.profile += 1;
         if (r.aei) stats.aei += 1;
-        console.log(`[OK] ${label} ${formatMomentum(r.momentum)}`);
+        if (r.bms) stats.bms += 1;
+        console.log(`[OK] ${label} ${[formatMomentum(r.momentum), formatMomentum(r.bmsMomentum, 'BMS地方AEI')].filter(Boolean).join(' / ')}`);
       } catch (e) {
         stats.errors += 1;
         console.error(`[ERROR] ${label}: ${e.message || e}`);
@@ -73,7 +80,7 @@ async function main() {
     await conn.end();
   }
 
-  console.log(`[DONE] 対象 ${stats.total} / 基本情報 ${stats.profile} / AEI ${stats.aei} / エラー ${stats.errors} / JBISアクセス ${jbis.count}`);
+  console.log(`[DONE] 対象 ${stats.total} / 基本情報 ${stats.profile} / AEI ${stats.aei} / BMS ${stats.bms} / エラー ${stats.errors} / JBISアクセス ${jbis.count}`);
   if (stats.errors) process.exitCode = 1;
 }
 

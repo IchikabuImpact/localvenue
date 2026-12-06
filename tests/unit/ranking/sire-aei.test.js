@@ -17,7 +17,7 @@ const {
 const recordHtml = `
 <div><h3>年代別</h3></div>
 <div class="space-mdl-5"><div class="data-7-3"><div class="data-7__inner">
-  <div><div>年度</div><div>サラ総合（総合）</div><div>順位</div><div>AEI</div></div>
+  <div><div>年度</div><div>サラ総合（総合）</div><div>サラ中央（総合）</div><div>サラ中央（平地）</div><div>サラ地方（平地）</div><div>サラ中央（芝）</div><div>サラ中央（ダート）</div><div>順位</div><div>AEI</div></div>
   <div><div>2026</div>
     <div class="jc-right">26</div><div class="jc-right">0.99</div>
     <div class="jc-right">39</div><div class="jc-right">0.88</div>
@@ -103,6 +103,7 @@ test('parseHorseProfile reads name, birth date and the parents (not grandparents
   <dl><dt>生年月日</dt><dd>2003.4.5 23歳</dd></dl>`;
   assert.deepEqual(parseHorseProfile(html), {
     name: 'ヘニーヒューズ(USA)',
+    nameEn: null,
     birthDate: '2003-04-05',
     fatherName: 'ヘネシー(USA)',
     fatherJbisId: '0000362819',
@@ -182,4 +183,21 @@ test('import-sire-names reads the named column from UTF-8 or CP932 CSV, without 
     assert.deepEqual(readSireNames(decodeCsv(buf), '種牡馬名'), ['チュウワウィザード', 'ウィルテイクチャージ(USA)']);
   }
   assert.throws(() => readSireNames(csv, '父馬名'), /列「父馬名」がありません/);
+});
+
+test('parseSireAeiHistory maps columns by header labels (BMS table has 4 divisions)', () => {
+  const html = `<h3>年代別</h3><div class="data-7__inner">
+    <div><div>年度</div><div>サラ総合（総合）</div><div>サラ中央（総合）</div><div>サラ中央（平地）</div><div>サラ地方（平地）</div></div>
+    <div><div>2026</div><div>39</div><div>0.87</div><div>46</div><div>0.69</div><div>46</div><div>0.70</div><div>24</div><div>1.28</div></div>
+  </div>`;
+  const rows = parseSireAeiHistory(html);
+  assert.deepEqual(rows.map((r) => r.division), ['total', 'central_total', 'central_flat', 'local_flat']);
+  assert.deepEqual(rows[3], { year: 2026, division: 'local_flat', rank: 24, aei: 1.28 });
+});
+
+test('BMS record URL and English name', () => {
+  assert.equal(buildSireRecordUrl(1028940, 'bms'), 'https://www.jbis.or.jp/horse/0001028940/sire/bms/');
+  assert.throws(() => buildSireRecordUrl(1, 'dam'), /unknown role/);
+  const p = parseHorseProfile('<h1>ヘニーヒューズ(USA)</h1><span class="hdg1-search__sub">Henny Hughes(USA)</span>');
+  assert.equal(p.nameEn, 'Henny Hughes(USA)');
 });

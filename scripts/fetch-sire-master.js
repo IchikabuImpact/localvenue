@@ -10,7 +10,8 @@
  *   3. それでもなければ JBIS の馬名検索（完全一致・「種」タグのある行）
  *
  * Usage:
- *   node scripts/fetch-sire-master.js [--limit=200] [--days=365] [--link-only] [--aei-max-age-days=25] [--max-fetch=N] [--refresh-profile] [--dry-run]
+ *   node scripts/fetch-sire-master.js [--column=sire|broodmare_sire] [--limit=200] [--days=365] [--link-only] [--aei-max-age-days=25] [--max-fetch=N] [--refresh-profile] [--dry-run]
+ *     --column     結びつける出馬表の列。sire（父、既定）/ broodmare_sire（母父。続けて BMS成績を取る）
  *     --link-only  ID の結びつけだけ行い、情報は取りに行かない（あとで fetch-sire-details.js で埋める）
  *
  * データの積み上がり方:
@@ -39,13 +40,18 @@ const {
   formatMomentum,
 } = require('./lib/ranking/sire-details');
 
-async function listFormSires(conn, { days, limit }) {
+// 出馬表のどの列の名前を結びつけるか（父 / 母父）。SQL に埋め込むので決まった値だけ許す
+const FORM_COLUMNS = { sire: 'sire', broodmare_sire: 'broodmare_sire' };
+
+async function listFormSires(conn, { days, limit, column = 'sire' }) {
+  const col = FORM_COLUMNS[column];
+  if (!col) throw new Error(`--column は ${Object.keys(FORM_COLUMNS).join(' / ')} のどれか: ${column}`);
   const [rows] = await conn.query(
-    `SELECT rf.sire AS form_name, COUNT(*) AS starts
+    `SELECT rf.${col} AS form_name, COUNT(*) AS starts
        FROM racing_form rf
-      WHERE rf.sire IS NOT NULL AND rf.sire <> ''
+      WHERE rf.${col} IS NOT NULL AND rf.${col} <> ''
         AND rf.race_id >= DATE_FORMAT(DATE_SUB(CURDATE(), INTERVAL ? DAY), '%Y%m%d0000')
-      GROUP BY rf.sire
+      GROUP BY rf.${col}
       ORDER BY starts DESC
       LIMIT ?`,
     [days, limit]
@@ -96,6 +102,8 @@ async function linkFormName(conn, formName, sire) {
 
 async function main() {
   const limit = Number(getOpt('limit', '200'));
+  const column = getOpt('column', 'sire');
+  const bms = column === 'broodmare_sire';
   const days = Number(getOpt('days', '365'));
   const aeiMaxAgeDays = Number(getOpt('aei-max-age-days', '25'));
   const refreshProfile = process.argv.includes('--refresh-profile');
@@ -109,8 +117,8 @@ async function main() {
   const stats = { total: 0, resolved: 0, unmatched: [], profile: 0, aei: 0, errors: 0 };
 
   try {
-    const sires = await listFormSires(conn, { days, limit });
-    console.log(`[INFO] 対象 ${sires.length} 頭（直近${days}日の出走数順）`);
+    const sires = await listFormSires(conn, { days, limit, column });
+    console.log(`[INFO] 対象 ${sires.length} 頭（出馬表の ${column}、直近${days}日の出走数順）`);
 
     for (const { form_name: formName, starts } of sires) {
       if (jbis.count >= maxFetch) {
@@ -135,10 +143,14 @@ async function main() {
         const row = await linkFormName(conn, formName, sire);
         if (linkOnly) continue;
 
-        const r = await fetchSireDetails(conn, row, { fetchJbis: jbis.fetchJbis, aeiMaxAgeDays, refreshProfile });
+        // 母父の結びつけでは BMS成績を取り、種牡馬成績は取らない
+        const r = await fetchSireDetails(conn, row, { fetchJbis: jbis.fetchJbis, aeiMaxAgeDays, refreshProfile, sire: !bms, bms });
         if (r.profile) stats.profile += 1;
         if (r.aei) stats.aei += 1;
-        if (r.profile || r.aei) console.log(`[OK] ${formName} → ${sire.jbisId} (${sire.method}) ${formatMomentum(r.momentum)}`);
+        if (r.profile || r.aei || r.bms) {
+          const m = [formatMomentum(r.momentum), formatMomentum(r.bmsMomentum, 'BMS地方AEI')].filter(Boolean).join(' / ');
+          console.log(`[OK] ${formName} → ${sire.jbisId} (${sire.method}) ${m}`);
+        }
       } catch (e) {
         stats.errors += 1;
         console.error(`[ERROR] ${formName}: ${e.message || e}`);
