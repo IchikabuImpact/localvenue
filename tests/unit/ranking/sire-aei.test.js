@@ -167,3 +167,9 @@ test('ensureSireMasterRows inserts missing sires by 10-digit JBIS id and keeps e
   assert.match(calls[0].sql, /INSERT IGNORE INTO sire_master/);
   assert.deepEqual(calls[1].params, ['0001155349', 'キタサンブラック']);
 });
+
+test('parseSireAeiHistory does not read the 世代別 table when 年代別 has no table', () => {
+  const html = `<h3>年代別</h3><p>データなし</p><h3>世代別</h3>
+    <div class="data-7__inner"><div><div>2024</div><div>43</div><div>25.64</div></div></div>`;
+  assert.deepEqual(parseSireAeiHistory(html), []);
+});

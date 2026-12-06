@@ -33,17 +33,14 @@ function toNumberOrNull(text) {
  */
 function parseSireAeiHistory(html) {
   const $ = cheerio.load(html);
-  const heading = $('h3').filter((_, el) => $(el).text().trim() === '年代別').first();
-  if (!heading.length) return [];
-
-  // 見出しの後ろにある最初の表
-  let table = null;
-  heading.parents().each((_, p) => {
-    if (table) return;
-    const found = $(p).nextAll().find('.data-7__inner').first();
-    if (found.length) table = found;
-  });
-  if (!table) return [];
+  // 「年代別」見出しの後に、文書の順で最初に出てくる表（入れ子の深さに関係なく探す）
+  const ordered = $('h3, .data-7__inner').toArray();
+  const at = ordered.findIndex((el) => el.tagName === 'h3' && $(el).text().trim() === '年代別');
+  if (at < 0) return [];
+  // 次の見出し（世代別など）が先に来たら、年代別の表は無い
+  const next = ordered[at + 1];
+  if (!next || next.tagName === 'h3') return [];
+  const table = $(next);
 
   const rows = [];
   table.children('div').each((_, row) => {

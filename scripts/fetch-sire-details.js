@@ -1,0 +1,85 @@
+#!/usr/bin/env node
+/**
+ * fetch-sire-details.js
+ * sire_master の jbis_id をもとに、JBIS から足りない情報を取って埋める。
+ *   - 基本情報（名前・生年月日・父・母）がまだの行
+ *   - 年ごとの AEI（sire_aei_yearly）がまだ、または --aei-max-age-days より古い行
+ * 出馬表に出てくる馬（form_name あり）から先に埋める。
+ *
+ * 行そのものは、種牡馬ランキングの取得（ID と名前だけ）や fetch-sire-master.js（出馬表の父名から）で作られる。
+ *
+ * Usage:
+ *   node scripts/fetch-sire-details.js [--limit=50] [--aei-max-age-days=25] [--max-fetch=N] [--refresh-profile] [--dry-run]
+ *   node scripts/fetch-sire-details.js --id=0001155349[,0001028940]   # 指定した馬だけ（期限に関係なく取る）
+ *
+ * JBIS へのアクセスは jbis-throttle（7〜9秒に1回）を守る。1頭あたり最大2回（基本情報・成績）。
+ */
+
+'use strict';
+
+const mysql = require('mysql2/promise');
+const { getOpt } = require('./lib/shared/cli-utils');
+const { toJbisId } = require('./lib/ranking/sire-aei');
+const {
+  createJbisFetcher,
+  detailsNeeded,
+  fetchSireDetails,
+  formatMomentum,
+  listSiresNeedingDetails,
+} = require('./lib/ranking/sire-details');
+
+async function main() {
+  const limit = Number(getOpt('limit', '50'));
+  const maxFetch = Number(getOpt('max-fetch', 'Infinity'));
+  const dryRun = process.argv.includes('--dry-run');
+  const idOpt = getOpt('id', '');
+  const jbisIds = idOpt ? idOpt.split(',').map(toJbisId).filter(Boolean) : null;
+  // --id 指定のときは期限に関係なく取り直す
+  const refreshProfile = process.argv.includes('--refresh-profile') || Boolean(jbisIds);
+  const aeiMaxAgeDays = jbisIds ? -1 : Number(getOpt('aei-max-age-days', '25'));
+
+  const config = require('../config/config.js');
+  const conn = await mysql.createConnection({ ...config.mysql, charset: 'utf8mb4' });
+  const jbis = createJbisFetcher();
+  const stats = { total: 0, profile: 0, aei: 0, errors: 0 };
+
+  try {
+    const rows = await listSiresNeedingDetails(conn, { limit, aeiMaxAgeDays, refreshProfile, jbisIds });
+    console.log(`[INFO] 対象 ${rows.length} 頭`);
+
+    for (const row of rows) {
+      if (jbis.count >= maxFetch) {
+        console.log(`[INFO] JBIS へのアクセスが ${jbis.count} 回になったので今回はここまで（--max-fetch=${maxFetch}）`);
+        break;
+      }
+      stats.total += 1;
+      const label = `${row.jbis_id} ${row.sire_name}`;
+      if (dryRun) {
+        const need = detailsNeeded(row, { aeiMaxAgeDays, refreshProfile });
+        console.log(`[DRY] ${label} 基本情報:${need.profile ? '取る' : '-'} AEI:${need.aei ? '取る' : '-'}`);
+        continue;
+      }
+      try {
+        const r = await fetchSireDetails(conn, row, { fetchJbis: jbis.fetchJbis, aeiMaxAgeDays, refreshProfile });
+        if (r.profile) stats.profile += 1;
+        if (r.aei) stats.aei += 1;
+        console.log(`[OK] ${label} ${formatMomentum(r.momentum)}`);
+      } catch (e) {
+        stats.errors += 1;
+        console.error(`[ERROR] ${label}: ${e.message || e}`);
+      }
+    }
+  } finally {
+    await conn.end();
+  }
+
+  console.log(`[DONE] 対象 ${stats.total} / 基本情報 ${stats.profile} / AEI ${stats.aei} / エラー ${stats.errors} / JBISアクセス ${jbis.count}`);
+  if (stats.errors) process.exitCode = 1;
+}
+
+if (require.main === module) {
+  main().catch((e) => {
+    console.error('[FATAL]', e.message || e);
+    process.exit(1);
+  });
+}
