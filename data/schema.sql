@@ -367,6 +367,61 @@ CREATE TABLE `sire_ranking` (
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
+-- Table structure for table `sire_master`
+-- 種牡馬マスター（1頭1行）。主キーは JBIS の馬ID（10桁、例 0001155349）。
+-- form_name は出馬表（racing_form.sire）の表記。sire_name は JBIS の表記（国名付き）。
+-- 生年月日・父・母は JBIS の基本情報ページから取る。
+-- match_method: ranking / search / manual（manual は取り込み直しても上書きしない）
+-- local_aei_* は「今の勢い」= aei_year の地方平地AEI ÷ その前3年の平均
+--
+
+DROP TABLE IF EXISTS `sire_master`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `sire_master` (
+  `jbis_id` char(10) NOT NULL,
+  `sire_name` varchar(255) NOT NULL,
+  `form_name` varchar(64) DEFAULT NULL,
+  `birth_date` date DEFAULT NULL,
+  `father_name` varchar(255) DEFAULT NULL,
+  `father_jbis_id` char(10) DEFAULT NULL,
+  `mother_name` varchar(255) DEFAULT NULL,
+  `mother_jbis_id` char(10) DEFAULT NULL,
+  `profile_fetched_at` datetime DEFAULT NULL,
+  `match_method` varchar(16) NOT NULL,
+  `aei_year` int DEFAULT NULL,
+  `local_aei` decimal(6,2) DEFAULT NULL,
+  `local_aei_base` decimal(6,2) DEFAULT NULL,
+  `local_aei_momentum` decimal(6,3) DEFAULT NULL,
+  `aei_fetched_at` datetime DEFAULT NULL,
+  `created_at` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`jbis_id`),
+  UNIQUE KEY `uq_sire_master_form_name` (`form_name`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
+-- Table structure for table `sire_aei_yearly`
+-- JBIS 種牡馬成績「年代別」の年ごとの順位と AEI。
+-- division: total / central_total / central_flat / local_flat / central_turf / central_dirt
+--
+
+DROP TABLE IF EXISTS `sire_aei_yearly`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `sire_aei_yearly` (
+  `jbis_id` char(10) NOT NULL,
+  `year` int NOT NULL,
+  `division` varchar(16) NOT NULL,
+  `rank_position` int DEFAULT NULL,
+  `aei` decimal(6,2) NOT NULL,
+  `updated_at` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`jbis_id`,`year`,`division`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
 -- Table structure for table `trainer_ranking`
 --
 

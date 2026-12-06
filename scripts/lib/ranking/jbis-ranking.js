@@ -371,6 +371,25 @@ async function saveTrainerRanking(rows, { year, scoredCount = 100, mysqlClient =
   }
 }
 
+/**
+ * ランキングに出てきた種牡馬が sire_master に無ければ、JBIS の馬IDと名前だけで行を作る。
+ * 生年月日・父・母・AEI は fetch-sire-master.js が後から少しずつ埋める。既存の行は変えない。
+ */
+async function ensureSireMasterRows(conn, rows) {
+  let created = 0;
+  for (const r of rows) {
+    const digits = String(r.sireId || '').replace(/\D/g, '');
+    if (!digits || digits.length > 10 || !r.sireName) continue;
+    const [res] = await conn.execute(
+      "INSERT IGNORE INTO sire_master (jbis_id, sire_name, match_method) VALUES (?, ?, 'ranking')",
+      [digits.padStart(10, '0'), r.sireName]
+    );
+    created += res && res.affectedRows ? res.affectedRows : 0;
+  }
+  if (created) console.log(`[INFO] sire_master に新しい種牡馬 ${created} 頭を追加`);
+  return created;
+}
+
 async function saveSireRanking(rows, { distance, trackCondition = 'all', mysqlClient = mysql, appConfig }) {
   if (!rows.length) return 0;
   const conn = await createRankingConnection(mysqlClient, appConfig);
@@ -386,6 +405,7 @@ async function saveSireRanking(rows, { distance, trackCondition = 'all', mysqlCl
     for (let i = 0; i < rows.length; i++) {
       await conn.execute(sql, [distance, rows[i].sireId, rows[i].sireName, scoreFromPosition(i), trackCondition]);
     }
+    await ensureSireMasterRows(conn, rows);
     await conn.commit();
     return rows.length;
   } catch (e) {
@@ -411,6 +431,7 @@ async function saveJuvenileSireRanking(rows, { year, division = 3, mysqlClient =
     for (let i = 0; i < rows.length; i++) {
       await conn.execute(sql, [year, division, rows[i].sireId, rows[i].sireName, scoreFromPosition(i)]);
     }
+    await ensureSireMasterRows(conn, rows);
     await conn.commit();
     return rows.length;
   } catch (e) {
@@ -429,6 +450,7 @@ module.exports = {
   buildPeopleRankingUrl,
   buildRankingUrl,
   buildSireRankingUrl,
+  ensureSireMasterRows,
   fetchCsv,
   fetchHtml,
   parseHorseRanking,
