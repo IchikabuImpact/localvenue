@@ -9,17 +9,27 @@
 const cheerio = require('cheerio');
 
 // 「年代別」表の列順（順位, AEI の2列ずつ）
-const AEI_DIVISIONS = [
-  'total',          // サラ総合（総合）
-  'central_total',  // サラ中央（総合）
-  'central_flat',   // サラ中央（平地）
-  'local_flat',     // サラ地方（平地）
-  'central_turf',   // サラ中央（芝）
-  'central_dirt',   // サラ中央（ダート）
-];
+// 「年代別」表の見出し → 区分。種牡馬成績は6区分、BMS成績は芝・ダートの無い4区分
+const AEI_DIVISION_LABELS = {
+  'サラ総合（総合）': 'total',
+  'サラ中央（総合）': 'central_total',
+  'サラ中央（平地）': 'central_flat',
+  'サラ地方（平地）': 'local_flat',
+  'サラ中央（芝）': 'central_turf',
+  'サラ中央（ダート）': 'central_dirt',
+};
+const AEI_DIVISIONS = Object.values(AEI_DIVISION_LABELS);
 
-function buildSireRecordUrl(sireId) {
-  return `https://www.jbis.or.jp/horse/${toJbisId(sireId)}/sire/record/`;
+// 種牡馬としての成績（sire）と、母の父としての成績（bms）
+const AEI_ROLES = {
+  sire: { path: 'sire/record/' },
+  bms: { path: 'sire/bms/' },
+};
+
+function buildSireRecordUrl(sireId, role = 'sire') {
+  const r = AEI_ROLES[role];
+  if (!r) throw new Error(`unknown role: ${role}`);
+  return `https://www.jbis.or.jp/horse/${toJbisId(sireId)}/${r.path}`;
 }
 
 function toNumberOrNull(text) {
@@ -43,11 +53,16 @@ function parseSireAeiHistory(html) {
   const table = $(next);
 
   const rows = [];
+  // 1行目の見出し（年度の後ろ）に並ぶ区分名から、列の並びを決める
+  const headerCells = table.children('div').first().children('div').toArray().map((el) => $(el).text().trim());
+  const divisions = headerCells.slice(1).map((label) => AEI_DIVISION_LABELS[label]).filter(Boolean);
+  if (!divisions.length) return [];
+
   table.children('div').each((_, row) => {
     const cells = $(row).children('div');
     const year = toNumberOrNull($(cells[0]).text());
     if (!year || year < 1900 || year > 2100) return;
-    AEI_DIVISIONS.forEach((division, i) => {
+    divisions.forEach((division, i) => {
       const rank = toNumberOrNull($(cells[1 + i * 2]).text());
       const aei  = toNumberOrNull($(cells[2 + i * 2]).text());
       if (aei === null) return;
@@ -158,6 +173,7 @@ function pickSireFromSearch(rows, formName) {
 function parseHorseProfile(html) {
   const $ = cheerio.load(html);
   const name = $('h1').first().text().trim() || null;
+  const nameEn = $('.hdg1-search__sub').first().text().trim() || null;
   const born = $('dt').filter((_, el) => $(el).text().trim() === '生年月日').first().next('dd').text();
   const m = born.match(/(\d{4})\.(\d{1,2})\.(\d{1,2})/);
   const birthDate = m ? `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}` : null;
@@ -171,6 +187,7 @@ function parseHorseProfile(html) {
   const mother = parent('.data-3__female');
   return {
     name,
+    nameEn,
     birthDate,
     fatherName: father.name,
     fatherJbisId: father.jbisId,
@@ -183,23 +200,25 @@ function buildHorseProfileUrl(jbisId) {
   return `https://www.jbis.or.jp/horse/${toJbisId(jbisId)}/`;
 }
 
-async function saveSireAeiHistory(conn, jbisId, rows) {
+async function saveSireAeiHistory(conn, jbisId, rows, role = 'sire') {
   if (!rows.length) return 0;
   const sql = `
-    INSERT INTO sire_aei_yearly (jbis_id, year, division, rank_position, aei)
-    VALUES (?, ?, ?, ?, ?)
+    INSERT INTO sire_aei_yearly (jbis_id, role, year, division, rank_position, aei)
+    VALUES (?, ?, ?, ?, ?, ?)
     ON DUPLICATE KEY UPDATE
       rank_position = VALUES(rank_position),
       aei           = VALUES(aei)
   `;
   for (const r of rows) {
-    await conn.execute(sql, [jbisId, r.year, r.division, r.rank, r.aei]);
+    await conn.execute(sql, [jbisId, role, r.year, r.division, r.rank, r.aei]);
   }
   return rows.length;
 }
 
 module.exports = {
+  AEI_DIVISION_LABELS,
   AEI_DIVISIONS,
+  AEI_ROLES,
   buildHorseProfileUrl,
   buildHorseSearchUrl,
   buildSireRecordUrl,
