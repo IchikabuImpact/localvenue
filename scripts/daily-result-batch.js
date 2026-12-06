@@ -7,7 +7,7 @@
  *   [1] 003-list-race-ids.js           — 当日 race_id 一覧を取得
  *   [2] 101-save-result-db.js          — レース結果・払戻取得（並列: PARALLEL=2）
  *       102-eval-prediction.js         — 予想評価（101の直後、同一race_idで）
- *         ※ 101 exit 2（未確定）→ スキップ
+ *         ※ 101 exit 2（未確定）/ exit 4（競走中止）→ スキップ
  *         ※ 102 exit 2（予想なし）/ exit 3（結果なし）→ スキップ
  *   [3] 103-eval-roi.js                — ROI集計（--from --to で当日指定）
  *   [4] 104-aggregate-roi-daily.js     — 日次ROI集計
@@ -80,6 +80,10 @@ function buildEvalPredictionArgs(raceId) {
     const code = await runNodeWithCode(SCRIPTS.saveResult, [raceId]);
     if (code === 2) {
       log(`[skip] 結果未確定: ${raceId}`);
+      return;
+    }
+    if (code === 4) {
+      log(`[skip] 競走中止: ${raceId}`);
       return;
     }
     if (code !== 0) {

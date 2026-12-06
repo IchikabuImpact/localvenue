@@ -69,8 +69,14 @@ function parseResultRows($, table) {
     let posRaw = cell(col.pos >= 0 ? col.pos : 0);
     let pos = U.toInt(posRaw);
     let disqualified = 0, notes = null;
-    if (!Number.isFinite(pos)) {
-      if (/失格|取消|除外/.test(posRaw)) { disqualified = 1; notes = posRaw; pos = 99; }
+    // 競走取止（雨・降雪などでレースそのものが中止）: 着順は「-」、着差が「取止」になる
+    const marginRaw = cell(col.margin);
+    const cancelled = /取止/.test(posRaw) || /取止/.test(marginRaw);
+    if (cancelled) { pos = null; notes = '取止'; }
+    else if (!Number.isFinite(pos)) {
+      // 取消・除外は着順欄が「-」で、着差欄に書かれていることもある
+      const scratch = [posRaw, marginRaw].find(t => /失格|取消|除外/.test(t));
+      if (scratch) { disqualified = 1; notes = scratch; pos = 99; }
       else if (/中止|落馬|競走中止/.test(posRaw)) { disqualified = 1; notes = posRaw; pos = 98; }
       else if (/同着/.test(posRaw)) { const m = posRaw.match(/(\d+)/); pos = m ? parseInt(m[1], 10) : null; notes = '同着'; }
     }
@@ -79,7 +85,7 @@ function parseResultRows($, table) {
     const odds_final = (col.odds >= 0) ? U.toNumLike(cell(col.odds)) : null;
     let prize = null;
     if (col.prize >= 0) { const t = cell(col.prize).replace(/[^\d]/g, ''); if (t) prize = parseInt(t, 10); }
-    out.push({ frame_number: Number.isFinite(frame_number) ? frame_number : null, horse_number, horse_name, official_finish_position: Number.isFinite(pos) ? pos : null, dead_heat_group: /同着/.test(notes || '') ? 1 : null, dead_heat_order_in_group: null, finish_time: (col.time >= 0 && /\d{1,2}:\d{2}(?:\.\d)?/.test(timeRaw)) ? timeRaw : null, margin: col.margin >= 0 ? cell(col.margin) || null : null, jockey_name: cell(col.jockey >= 0 ? col.jockey : -1) || null, odds_final: Number.isFinite(odds_final) ? odds_final : null, prize: Number.isFinite(prize) ? prize : null, disqualified, notes });
+    out.push({ frame_number: Number.isFinite(frame_number) ? frame_number : null, horse_number, horse_name, official_finish_position: Number.isFinite(pos) ? pos : null, dead_heat_group: /同着/.test(notes || '') ? 1 : null, dead_heat_order_in_group: null, finish_time: (col.time >= 0 && /\d{1,2}:\d{2}(?:\.\d)?/.test(timeRaw)) ? timeRaw : null, margin: col.margin >= 0 ? cell(col.margin) || null : null, jockey_name: cell(col.jockey >= 0 ? col.jockey : -1) || null, odds_final: Number.isFinite(odds_final) ? odds_final : null, prize: Number.isFinite(prize) ? prize : null, disqualified, notes, cancelled });
   });
   return out;
 }
@@ -165,7 +171,22 @@ function parsePayouts($, validNumbers = new Set()) {
     ...parseQuinellaRow($, $table, validNumbers),
   ].filter(p => ['WIN','PLACE','QUINELLA'].includes(p.bet_type));
 }
-function finalizeResultRows(rows) {
+/**
+ * レースそのものが中止（競走取止）か。
+ * 全馬が「取止」。出走取消・除外の馬が混ざっていてもよいが、着順の付いた馬が1頭でもいれば中止ではない。
+ */
+function isRaceCancelled(rows) {
+  return rows.length > 0
+    && rows.some(r => r.cancelled)
+    && rows.every(r => r.cancelled || /取消|除外/.test(r.notes || ''));
+}
+
+/**
+ * 着順の無い馬（失格・中止など）に最下位以降の着順を振り、着順順に並べる。
+ * レースが中止のときは着順を振らない（振ると馬番順に「1着・2着…」ができてしまう）。
+ */
+function finalizeResultRows(rows, { raceCancelled = isRaceCancelled(rows) } = {}) {
+  if (raceCancelled) return rows.sort((a, b) => a.horse_number - b.horse_number);
   let maxPos = Math.max(0, ...rows.map(r => r.official_finish_position || 0));
   for (const r of rows) if (!Number.isFinite(r.official_finish_position)) r.official_finish_position = ++maxPos;
   rows.sort((a, b) => a.official_finish_position - b.official_finish_position || a.horse_number - b.horse_number);
@@ -180,10 +201,13 @@ function finalizeResultRows(rows) {
 function parseRakutenResultHtml(html) {
   const $ = cheerio.load(html);
   const resultTable = pickResultTable($);
-  const rows = finalizeResultRows(parseResultRows($, resultTable));
+  const parsedRows = parseResultRows($, resultTable);
+  const raceCancelled = isRaceCancelled(parsedRows);
+  const rows = finalizeResultRows(parsedRows, { raceCancelled });
   const validNumbers = new Set(rows.map(r => r.horse_number).filter(n => Number.isFinite(n)));
-  const payouts = parsePayouts($, validNumbers);
-  return { rows, payouts, $, isNotReady: isNotReadyText($('body').text()) };
+  // 中止のレースの払戻欄は「返還」だけなので、払戻としては扱わない
+  const payouts = raceCancelled ? [] : parsePayouts($, validNumbers);
+  return { rows, payouts, raceCancelled, $, isNotReady: isNotReadyText($('body').text()) };
 }
 
-module.exports = { U, isNotReadyText, pickResultTable, parseResultRows, parsePayouts, parseQuinellaRow, finalizeResultRows, parseRakutenResultHtml };
+module.exports = { U, isNotReadyText, pickResultTable, parseResultRows, parsePayouts, parseQuinellaRow, finalizeResultRows, isRaceCancelled, parseRakutenResultHtml };

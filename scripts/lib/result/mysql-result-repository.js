@@ -41,6 +41,34 @@ class MySqlResultRepository {
       await bulkInsertOrUpdate(this._pool, 'race_payouts', payoutCols, payoutRows, ['payout','popularity']);
     }
   }
+
+  /**
+   * 中止（競走取止）のレースを race_cancellations に記録し、
+   * そのレースの結果・払戻・予想評価・回収率の行を消す（中止を「外れ」として数えないため）。
+   */
+  async saveCancelled({ raceId, reason = '取止' }) {
+    const conn = await this._pool.getConnection();
+    try {
+      await conn.beginTransaction();
+      await conn.execute(
+        `INSERT INTO race_cancellations (race_id, reason) VALUES (?, ?)
+         ON DUPLICATE KEY UPDATE reason = VALUES(reason)`,
+        [raceId, reason]
+      );
+      for (const table of CANCELLED_RACE_TABLES) {
+        await conn.execute(`DELETE FROM ${table} WHERE race_id = ?`, [raceId]);
+      }
+      await conn.commit();
+    } catch (e) {
+      await conn.rollback().catch(() => {});
+      throw e;
+    } finally {
+      conn.release();
+    }
+  }
 }
 
-module.exports = { MySqlResultRepository, bulkInsertOrUpdate };
+// 中止のレースから消すテーブル（予想 prediction は残す）
+const CANCELLED_RACE_TABLES = ['race_results', 'race_payouts', 'prediction_eval', 'prediction_roi'];
+
+module.exports = { MySqlResultRepository, bulkInsertOrUpdate, CANCELLED_RACE_TABLES };

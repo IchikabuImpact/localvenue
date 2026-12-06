@@ -76,7 +76,7 @@ function renderRoiCards(dailyRoi, raceSummary = null) {
     ? `<div class="card status ${raceSummary.pending > 0 ? 'partial' : 'complete'}">
         <h3>${raceSummary.pending > 0 ? '途中集計' : '確定済み'}</h3>
         <p class="roi-val">${raceSummary.confirmed}/${raceSummary.total}R</p>
-        <p class="roi-detail">未確定 ${raceSummary.pending}R</p>
+        <p class="roi-detail">未確定 ${raceSummary.pending}R${raceSummary.cancelled ? ` / 中止 ${raceSummary.cancelled}R` : ''}</p>
       </div>`
     : '';
   if (!dailyRoi.length) return `${summaryCard}<p>集計データなし</p>`;
@@ -114,10 +114,17 @@ function renderRoiCards(dailyRoi, raceSummary = null) {
   `;
 }
 
+function isCancelledRace(race) {
+  return Number(race.cancelled) === 1;
+}
+
+// 中止のレースは「確定」にも「未確定」にも数えない
 function summarizeRaceStatus(races) {
-  const total = races.length;
-  const confirmed = races.filter(r => r.win_hit !== null && r.win_hit !== undefined).length;
-  return { total, confirmed, pending: Math.max(0, total - confirmed) };
+  const cancelled = races.filter(isCancelledRace).length;
+  const held = races.filter(r => !isCancelledRace(r));
+  const total = held.length;
+  const confirmed = held.filter(r => r.win_hit !== null && r.win_hit !== undefined).length;
+  return { total, confirmed, pending: Math.max(0, total - confirmed), cancelled };
 }
 
 function renderRaceListItem(race, venueMap) {
@@ -129,8 +136,10 @@ function renderRaceListItem(race, venueMap) {
   const best      = hasPrediction ? (memo?.best?.horse_number || '-') : '-';
   const bestName  = hasPrediction ? (memo?.best?.horse_name || '') : '予想なし';
 
+  const cancelled = isCancelledRace(race);
   let statusClass = 'pending';
-  if (race.win_hit === 1) statusClass = 'win';
+  if (cancelled) statusClass = 'cancelled';
+  else if (race.win_hit === 1) statusClass = 'win';
   else if (race.place_hit === 1) statusClass = 'place-hit';
   else if (race.win_hit === 0)   statusClass = 'lose';
 
@@ -169,7 +178,7 @@ function renderRaceListItem(race, venueMap) {
       <a href="${race.race_id}.html" class="race-link ${statusClass}">
         <span class="venue">${venueName} ${parseInt(rr)}R${distStr ? ' ' + distStr : ''}${condBadge}</span>
         <span class="pred">◎ ${best} ${bestName}${updBadge}</span>
-        <span class="result-badges">${winBadge}${placeBadge}${quinellaBadge}</span>
+        <span class="result-badges">${cancelled ? '<span class="result-badge cancelled">競走中止</span>' : `${winBadge}${placeBadge}${quinellaBadge}`}</span>
       </a>
     </li>
   `;
@@ -240,7 +249,11 @@ function renderDetailPage({ race, venueMap, cssPath = 'css/style.css' }) {
     html += `<tr><td>-</td><td>${horseNumber}</td><td>${horseName}</td><td>-</td></tr>`;
   }
   html += `</tbody></table></section>`;
-  if (race.win_hit !== null) {
+  if (isCancelledRace(race)) {
+    html += `<section class="result-info"><h3>結果</h3>
+      <p>このレースは競走中止になりました（的中判定・回収率の対象外）。</p>
+    </section>`;
+  } else if (race.win_hit !== null) {
     // 馬複top4の表示（memo.itemsから上位4頭を取得）
     const top4 = items.length >= 2
       ? [...items].sort((a, b) => (b.score || 0) - (a.score || 0)).slice(0, 4).map(i => i.horse_number)

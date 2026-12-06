@@ -5,6 +5,8 @@ const { parseRakutenResultHtml, isNotReadyText, pickResultTable } = require('./r
 const cheerio = require('cheerio');
 
 class ResultNotReadyError extends Error { constructor(message) { super(message); this.exitCode = 2; } }
+// レースそのものが中止（競走取止）。結果は保存せず、中止として記録する
+class RaceCancelledError extends Error { constructor(message) { super(message); this.exitCode = 4; } }
 
 class SaveResultUseCase {
   constructor({ resultClient, resultRepository, logger = console }) { this.resultClient = resultClient; this.resultRepository = resultRepository; this.logger = logger; }
@@ -26,9 +28,18 @@ class SaveResultUseCase {
     }
     if (!html) throw new Error(`failed to fetch any Rakuten page. tried=${candIds.join(', ')} last=${lastErr?.message || lastErr}`);
     this.logger.log(`[info] Rakuten RACEID=${usedRid} ← ${usedUrl}`);
-    const { rows, payouts } = parseRakutenResultHtml(html);
+    const { rows, payouts, raceCancelled } = parseRakutenResultHtml(html);
     // 結果行が0＝テーブル構造はあるがデータ未反映（Rakutenページの過渡状態）→ 未確定扱いでスキップ
     if (!rows.length) throw new ResultNotReadyError(`Result table empty (no rows): ${usedUrl}`);
+    if (raceCancelled) {
+      await this.resultRepository.connect();
+      try {
+        // 以前に着順付きで保存してしまった結果・評価があれば消す
+        await this.resultRepository.saveCancelled({ raceId, reason: '取止' });
+      } finally { try { await this.resultRepository.close(); } catch { /* ignore */ } }
+      this.logger.log(`[OK] race_id=${raceId} → 競走中止（取止）として記録`);
+      throw new RaceCancelledError(`Race cancelled (取止): ${usedUrl}`);
+    }
     if (!payouts.length) this.logger.warn('[WARN] 払戻テーブルが見つかりませんでした（未発表 or DOM差異の可能性）');
     await this.resultRepository.connect();
     try {
@@ -39,4 +50,4 @@ class SaveResultUseCase {
     } finally { try { await this.resultRepository.close(); } catch { /* ignore */ } }
   }
 }
-module.exports = { SaveResultUseCase, ResultNotReadyError };
+module.exports = { SaveResultUseCase, ResultNotReadyError, RaceCancelledError };

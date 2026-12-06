@@ -15,14 +15,15 @@ class MySqlRoiRepository {
   }
 
   async findTargetRaces({ from, to, model }) {
-    const where = [], params = [];
+    // 中止（race_cancellations）のレースは回収率の対象にしない
+    const where = ['NOT EXISTS (SELECT 1 FROM race_cancellations rc WHERE rc.race_id = p.race_id)'], params = [];
     if (from && to) {
       where.push('LEFT(CAST(p.race_id AS CHAR), 8) BETWEEN ? AND ?');
       params.push(from.replace(/-/g, ''), to.replace(/-/g, ''));
     }
     if (model) { where.push('p.model_version = ?'); params.push(model); }
     const [rows] = await this._pool.execute(
-      `SELECT DISTINCT p.race_id FROM prediction p ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY p.race_id`,
+      `SELECT DISTINCT p.race_id FROM prediction p WHERE ${where.join(' AND ')} ORDER BY p.race_id`,
       params
     );
     return rows;

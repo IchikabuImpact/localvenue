@@ -28,7 +28,8 @@ async function loadRaces(pool, ymdArg, modelArg) {
       eval.place_hit, eval.place_payout as eval_place_return,
       eval.quinella_hit, eval.quinella_payout as eval_quinella_return,
       ri.weather, ri.track_condition, ri.distance_m, ri.race_start_time, ri.race_title,
-      fin.finish_summary
+      fin.finish_summary,
+      CASE WHEN rc.race_id IS NULL THEN 0 ELSE 1 END AS cancelled
     FROM (
       SELECT CAST(race_id AS CHAR) AS race_id FROM racing_form WHERE LEFT(CAST(race_id AS CHAR), 8) = ?
       UNION
@@ -62,6 +63,7 @@ async function loadRaces(pool, ymdArg, modelArg) {
       WHERE official_finish_position IN (1, 2, 3)
       GROUP BY race_id
     ) fin ON CAST(fin.race_id AS CHAR) = base.race_id
+    LEFT JOIN race_cancellations rc ON CAST(rc.race_id AS CHAR) = base.race_id
     ORDER BY base.race_id ASC
   `, [ymdArg, ymdArg, modelArg, modelArg]);
 

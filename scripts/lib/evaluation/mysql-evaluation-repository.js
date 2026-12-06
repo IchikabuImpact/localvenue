@@ -24,7 +24,11 @@ class MySqlEvaluationRepository {
 
   async findResultRows(raceId) {
     const [rows] = await this._pool.execute(
-      `SELECT horse_number, horse_name, official_finish_position, dead_heat_group, dead_heat_order_in_group FROM race_results WHERE race_id = ?`,
+      // 中止（race_cancellations）のレースは結果なし扱い → 評価しない
+      `SELECT horse_number, horse_name, official_finish_position, dead_heat_group, dead_heat_order_in_group
+         FROM race_results rr
+        WHERE rr.race_id = ?
+          AND NOT EXISTS (SELECT 1 FROM race_cancellations rc WHERE rc.race_id = rr.race_id)`,
       [raceId]
     );
     return rows;
