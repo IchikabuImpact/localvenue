@@ -1,6 +1,7 @@
 -- 2026-12-06 種牡馬マスター（sire_master）と年ごとのAEI（sire_aei_yearly）を追加
 -- 既存のDBに足すためのDDL。何度流しても既存のデータは消えない。
 -- 新しく作るときは data/schema.sql（data_reset.js）に同じ定義が入っている。
+-- 中身は入れない。種牡馬ランキングの取得（fetch-sire-ranking.js など）で行が積み上がる。
 --
 -- 適用: mysql <DB名> < data/migrations/20261206_sire_master.sql
 --
@@ -55,17 +56,3 @@ CREATE TABLE IF NOT EXISTS `sire_aei_yearly` (
   PRIMARY KEY (`jbis_id`,`year`,`division`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
-
---
--- 初期データ: 既存の種牡馬ランキングに載っている種牡馬を、JBIS の馬IDと名前だけで作る
--- （ランキング取得時の ensureSireMasterRows と同じ。既にある行は変えない）
---
-
-INSERT IGNORE INTO `sire_master` (`jbis_id`, `sire_name`, `match_method`)
-SELECT LPAD(sire_id, 10, '0'), MAX(sire_name), 'ranking'
-  FROM (
-    SELECT sire_id, sire_name FROM `sire_ranking`
-    UNION ALL
-    SELECT sire_id, sire_name FROM `juvenile_sire_ranking`
-  ) AS r
- GROUP BY sire_id;
