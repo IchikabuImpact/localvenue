@@ -173,3 +173,13 @@ test('parseSireAeiHistory does not read the 世代別 table when 年代別 has n
     <div class="data-7__inner"><div><div>2024</div><div>43</div><div>25.64</div></div></div>`;
   assert.deepEqual(parseSireAeiHistory(html), []);
 });
+
+test('import-sire-names reads the named column from UTF-8 or CP932 CSV, without duplicates', () => {
+  const iconv = require('iconv-lite');
+  const { decodeCsv, readSireNames } = require('../../../scripts/import-sire-names');
+  const csv = '"順位","種牡馬名","AEI（全般）"\r\n"1","チュウワウィザード","0.94"\r\n"2","ウィルテイクチャージ(USA)","1.63"\r\n"3","チュウワウィザード","0.1"\r\n';
+  for (const buf of [Buffer.from(csv, 'utf8'), iconv.encode(csv, 'CP932')]) {
+    assert.deepEqual(readSireNames(decodeCsv(buf), '種牡馬名'), ['チュウワウィザード', 'ウィルテイクチャージ(USA)']);
+  }
+  assert.throws(() => readSireNames(csv, '父馬名'), /列「父馬名」がありません/);
+});
