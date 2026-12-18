@@ -128,3 +128,25 @@ test('MCP: initialize / tools/list / tools/call', () => {
 
   assert.equal(handleMessage({ jsonrpc: '2.0', id: 5, method: 'nope' }).error.code, -32601);
 });
+
+test('変換専用サーバー: /convert と /api/convert、エラー、404', async () => {
+  const { createConvertHandler } = require('../../../scripts/convert-server');
+  const app = http.createServer(createConvertHandler({ siteUrl: SITE, logger: { error() {} } }));
+
+  const json = await request(app, '/api/convert?q=202612181121');
+  assert.equal(json.status, 200);
+  const body = JSON.parse(json.body);
+  assert.equal(body.rakuten_race_id, '202612182135080511');
+  assert.equal(body.urls.kenchanbaken, 'https://example.com/202612181121.html');
+
+  const text = await request(app, `/convert?format=text&q=${encodeURIComponent('https://example.com/202612181121.html')}`);
+  assert.equal(text.status, 200);
+  assert.match(text.body, /2026-12-18 川崎 11R/);
+
+  const bad = await request(app, '/convert?q=xyz');
+  assert.equal(bad.status, 400);
+  assert.equal(JSON.parse(bad.body).ok, false);
+
+  assert.equal((await request(app, '/racecard')).status, 404);
+  assert.equal((await request(app, '/healthz')).status, 200);
+});

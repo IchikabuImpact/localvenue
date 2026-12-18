@@ -23,7 +23,8 @@
     "result:date": "node scripts/daily-result-batch.js",
     "blog": "node scripts/generate-blog-pages.js",
     "test:unit": "node --test tests/unit/**/*.test.js",
-    "api": "node scripts/api-server.js"
+    "api": "node scripts/api-server.js",
+    "convert-server": "node scripts/convert-server.js"
   },
   "dependencies": {
     "axios": "^1.10.0",

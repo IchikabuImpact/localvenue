@@ -17,7 +17,7 @@ const {
   parseTrendsQuery,
   parseUpsetsQuery,
 } = require('./research-text');
-const { convert: convertRaceRef } = require('../race-id/race-url-converter');
+const { convert: convertRaceRef, formatConvertText } = require('../race-id/race-url-converter');
 
 const CONVERT_USAGE = [
   'レースID・URL の変換:',
@@ -92,15 +92,7 @@ function createApiApp({ repository, research = null, logger = console, now = () 
     const status = r.ok ? 200 : 400;
     if (!wantsText(req)) return sendJson(res, status, r.ok ? r : { ...r, usage: CONVERT_USAGE });
     if (!r.ok) return sendText(res, status, `エラー: ${r.error}\n\n${CONVERT_USAGE}\n`);
-    return sendText(res, 200, [
-      `${r.date} ${r.venue} ${r.race_no}R`,
-      `レースID: ${r.race_id}`,
-      `楽天 RACEID: ${r.rakuten_race_id}`,
-      `けんちゃん馬券☆WEB: ${r.urls.kenchanbaken}`,
-      `楽天 出馬表: ${r.urls.rakuten_race_card}`,
-      `楽天 結果: ${r.urls.rakuten_result}`,
-      `地方競馬情報サイト 出馬表: ${r.urls.keiba_go_jp_race_card}`,
-    ].join('\n') + '\n');
+    return sendText(res, 200, formatConvertText(r));
   });
 
   app.get('/', (req, res) => {
