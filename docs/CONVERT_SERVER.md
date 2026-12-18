@@ -23,6 +23,8 @@
 | `CONVERT_HOST` | `127.0.0.1` | 待ち受けアドレス |
 | `CONVERT_PORT` | `8133` | ポート |
 | `SITE_URL` | なし | 当サイトのトップURL。無ければ `config/api.config.js` → `config/config.js` の `siteUrl` |
+| `CONVERT_RATE_PER_MIN` | `60` | 1つのIPから1分間に受け付ける回数（`0` で無制限）。超えると 429 |
+| `CONVERT_TRUST_PROXY` | なし | `1` にすると、127.0.0.1 から来た要求は `X-Forwarded-For` の最後の値を相手のIPとして数える（Apache・nginx の中継時） |
 
 ## systemd の例
 

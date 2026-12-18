@@ -150,3 +150,11 @@ test('変換専用サーバー: /convert と /api/convert、エラー、404', as
   assert.equal((await request(app, '/racecard')).status, 404);
   assert.equal((await request(app, '/healthz')).status, 200);
 });
+
+test('変換専用サーバー: IPごとの回数制限', async () => {
+  const { createConvertHandler } = require('../../../scripts/convert-server');
+  const app = http.createServer(createConvertHandler({ siteUrl: SITE, ratePerMinute: 2 }));
+  assert.equal((await request(app, '/convert?q=202612181121')).status, 200);
+  assert.equal((await request(app, '/convert?q=202612181121')).status, 200);
+  assert.equal((await request(app, '/convert?q=202612181121')).status, 429);
+});
