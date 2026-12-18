@@ -17,6 +17,14 @@ const {
   parseTrendsQuery,
   parseUpsetsQuery,
 } = require('./research-text');
+const { convert: convertRaceRef } = require('../race-id/race-url-converter');
+
+const CONVERT_USAGE = [
+  'レースID・URL の変換:',
+  '  curl "http://<このPC>:8132/convert?q=202612181121&format=text"',
+  '  q には 当サイトのレースID（12桁）/ 楽天の RACEID（18桁）/ 当サイト・楽天・keiba.go.jp のURL のどれかを入れる',
+  '  URL を渡すときは curl --get --data-urlencode "q=<URL>" を使う',
+].join('\n');
 
 // 日本語を \u に変換せず UTF-8 のまま返す。charset を明示してブラウザでも文字化けしないようにする
 function sendJson(res, status, body) {
@@ -74,14 +82,31 @@ function researchRoute({ repository, parse, run, build, logger, now }) {
  *   now?: () => Date,
  * }} deps
  */
-function createApiApp({ repository, research = null, logger = console, now = () => new Date() }) {
+function createApiApp({ repository, research = null, logger = console, now = () => new Date(), siteUrl = null }) {
   const app = express();
   app.disable('x-powered-by');
 
+  // レースID・URL の変換。DB は使わない。q に 12桁・楽天18桁・各サイトのURL のどれかを入れる
+  app.get('/convert', (req, res) => {
+    const r = convertRaceRef(String(req.query.q || ''), siteUrl);
+    const status = r.ok ? 200 : 400;
+    if (!wantsText(req)) return sendJson(res, status, r.ok ? r : { ...r, usage: CONVERT_USAGE });
+    if (!r.ok) return sendText(res, status, `エラー: ${r.error}\n\n${CONVERT_USAGE}\n`);
+    return sendText(res, 200, [
+      `${r.date} ${r.venue} ${r.race_no}R`,
+      `レースID: ${r.race_id}`,
+      `楽天 RACEID: ${r.rakuten_race_id}`,
+      `けんちゃん馬券☆WEB: ${r.urls.kenchanbaken}`,
+      `楽天 出馬表: ${r.urls.rakuten_race_card}`,
+      `楽天 結果: ${r.urls.rakuten_result}`,
+      `地方競馬情報サイト 出馬表: ${r.urls.keiba_go_jp_race_card}`,
+    ].join('\n') + '\n');
+  });
+
   app.get('/', (req, res) => {
     if (!research) return usageResponse(res, req);
-    if (wantsText(req)) return sendText(res, 200, `${USAGE}\n\n${RESEARCH_USAGE}\n`);
-    return sendJson(res, 200, { ok: true, usage: USAGE, research_usage: RESEARCH_USAGE });
+    if (wantsText(req)) return sendText(res, 200, `${USAGE}\n\n${RESEARCH_USAGE}\n\n${CONVERT_USAGE}\n`);
+    return sendJson(res, 200, { ok: true, usage: USAGE, research_usage: RESEARCH_USAGE, convert_usage: CONVERT_USAGE });
   });
 
   if (research) {

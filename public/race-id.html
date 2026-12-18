@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>レースID変換ツール | けんちゃん馬券☆WEB（地方競馬）</title>
+  <meta name="description" content="地方競馬のレースIDやURLを1つ入れると、けんちゃん馬券☆WEB・楽天競馬・地方競馬情報サイトのURLに変換します。">
+  <link rel="stylesheet" href="css/style.css">
+  <style>
+    .rid-form { display: flex; gap: .5rem; flex-wrap: wrap; margin: 1rem 0; }
+    .rid-form input { flex: 1 1 28rem; padding: .6rem; font-size: 1rem; }
+    .rid-form button { padding: .6rem 1.2rem; font-size: 1rem; cursor: pointer; }
+    .rid-error { color: #c0392b; font-weight: bold; }
+    .rid-table { width: 100%; border-collapse: collapse; margin-top: 1rem; }
+    .rid-table th, .rid-table td { border: 1px solid var(--border, #ddd); padding: .5rem; text-align: left; vertical-align: top; }
+    .rid-table th { white-space: nowrap; width: 11rem; }
+    .rid-table td { word-break: break-all; }
+    .rid-copy { margin-left: .5rem; font-size: .8rem; cursor: pointer; }
+    .rid-note { font-size: .85rem; color: var(--muted, #666); }
+  </style>
+</head>
+<body>
+<header>
+  <div class="container">
+    <h1><a href="/index.html">けんちゃん馬券☆WEB（地方競馬）</a></h1>
+    <p class="site-subtitle"> - 恥ずかしい馬券 - 矛盾にあふれる人間の発想とロジカルなAIがぶつかり合ったものです</p>
+    <nav>
+      <a href="/index.html">一覧</a>
+      <a href="/recovery.html">回収率</a>
+      <a href="/terms.html">ご利用規約</a>
+      <a href="/privacy-policy.html">プライバシーポリシー</a>
+      <a href="/contact.html">お問い合わせ</a>
+    </nav>
+  </div>
+</header>
+<main class="container">
+  <section>
+    <h2>レースID変換ツール</h2>
+    <p>レースIDかURLを1つ入れると、各サイトの同じレースのURLに変換します。</p>
+    <form class="rid-form" id="rid-form">
+      <input id="rid-input" type="text" autocomplete="off" autofocus
+             placeholder="例: 202612181121 / 楽天のURL / 地方競馬情報サイトのURL">
+      <button type="submit">変換</button>
+    </form>
+    <p class="rid-note">
+      使えるもの: 当サイトのレースID（12桁）・楽天競馬の RACEID（18桁）・各サイトの出馬表/結果のURL（keiba.go.jp は出馬表 DebaTable のURL）。
+    </p>
+    <div id="rid-result" aria-live="polite"></div>
+    <p class="rid-note">
+      ※ 当サイトのレースページは直近30日分のみ公開しています。楽天競馬のURLは会場ごとの固定コードで作るため、まれに開けないことがあります。
+    </p>
+  </section>
+</main>
+<footer>
+  <div class="container">
+    <p>&copy; 2026 けんちゃん馬券☆WEB</p>
+  </div>
+</footer>
+<script src="js/race-id-converter.js"></script>
+<script>
+(function () {
+  'use strict';
+  var form = document.getElementById('rid-form');
+  var input = document.getElementById('rid-input');
+  var out = document.getElementById('rid-result');
+  var LABELS = [
+    ['kenchanbaken', 'けんちゃん馬券☆WEB'],
+    ['rakuten_race_card', '楽天競馬 出馬表'],
+    ['rakuten_result', '楽天競馬 結果'],
+    ['keiba_go_jp_race_card', '地方競馬情報サイト 出馬表'],
+  ];
+
+  function el(tag, text) { var e = document.createElement(tag); if (text != null) e.textContent = text; return e; }
+
+  function row(table, label, valueNode) {
+    var tr = el('tr'); tr.appendChild(el('th', label));
+    var td = el('td'); td.appendChild(valueNode); tr.appendChild(td); table.appendChild(tr);
+  }
+
+  function copyButton(text) {
+    var b = el('button', 'コピー'); b.type = 'button'; b.className = 'rid-copy';
+    b.addEventListener('click', function () {
+      if (navigator.clipboard) navigator.clipboard.writeText(text).then(function () { b.textContent = 'コピーしました'; });
+    });
+    return b;
+  }
+
+  function render(value) {
+    out.textContent = '';
+    if (!value.trim()) return;
+    var r = RaceIdConverter.convert(value, location.origin);
+    if (!r.ok) { out.appendChild(el('p', r.error)).className = 'rid-error'; return; }
+
+    var table = el('table'); table.className = 'rid-table';
+    row(table, 'レース', document.createTextNode(r.date + ' ' + r.venue + ' ' + r.race_no + 'R'));
+    var idSpan = el('span'); idSpan.appendChild(el('code', r.race_id)); idSpan.appendChild(copyButton(r.race_id));
+    row(table, 'レースID（12桁）', idSpan);
+    var rkSpan = el('span'); rkSpan.appendChild(el('code', r.rakuten_race_id)); rkSpan.appendChild(copyButton(r.rakuten_race_id));
+    row(table, '楽天 RACEID（18桁）', rkSpan);
+    LABELS.forEach(function (pair) {
+      var url = r.urls[pair[0]];
+      var span = el('span');
+      var a = el('a', url); a.href = url; a.target = '_blank'; a.rel = 'noopener noreferrer';
+      span.appendChild(a); span.appendChild(copyButton(url));
+      row(table, pair[1], span);
+    });
+    out.appendChild(table);
+  }
+
+  form.addEventListener('submit', function (e) {
+    e.preventDefault();
+    render(input.value);
+    var u = new URL(location.href); u.searchParams.set('q', input.value.trim()); history.replaceState(null, '', u);
+  });
+  input.addEventListener('paste', function () { setTimeout(function () { render(input.value); }, 0); });
+
+  var q = new URL(location.href).searchParams.get('q');
+  if (q) { input.value = q; render(q); }
+})();
+</script>
+</body>
+</html>

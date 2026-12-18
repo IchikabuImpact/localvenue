@@ -32,6 +32,7 @@
 | 予想バッチ | `scripts/daily-yosou-batch.js`（cron は `cron/yosou.sh`） |
 | 結果バッチ | `scripts/daily-result-batch.js`（cron は `cron/result.sh`）。結果の取得から回収率の集計まで |
 | 出馬表API | `scripts/api-server.js`。LAN内から curl で呼び、出馬表をローカルモデル向けの文章で返す。設定は `config/api.config.js`（開発用DB） |
+| レースID変換 | 12桁ID・楽天18桁・各サイトのURLを相互変換。本体は `public/js/race-id-converter.js`（ブラウザと共用）。Webは `public/race-id.html`、APIは出馬表APIの `/convert`、MCPは `scripts/mcp-server.js`（stdio） |
 
 ## 日次バッチ
 
