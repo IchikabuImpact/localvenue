@@ -1,6 +1,6 @@
 'use strict';
 const { safeJSON } = require('./page-utils');
-const { SITE_NAME, SITE_SUBTITLE, SITE_COPYRIGHT_YEAR } = require('../site-config');
+const { SITE_NAME, SITE_SUBTITLE, SITE_COPYRIGHT_YEAR, SITE_DESCRIPTION } = require('../site-config');
 
 // ISO文字列をJST "yyyy/mm/dd hh:mm" に変換
 function fmtJst(isoStr) {
@@ -18,7 +18,7 @@ function htmlHead(title, opts = {}) {
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>${title}</title>
+  <title>${title} | ${SITE_NAME}</title>
   <link rel="stylesheet" href="${opts.cssPath || 'css/style.css'}">
   ${opts.meta || ''}
 </head>
@@ -185,7 +185,10 @@ function renderRaceListItem(race, venueMap) {
 }
 
 function renderIndexPage({ isoDate, races, dailyRoi, venueMap, cssPath = 'css/style.css', dailyDirs = [], teaserHtml = '' }) {
-  let html = htmlHead(`レース一覧 ${isoDate}`, { cssPath });
+  let html = htmlHead(`地方競馬AI予想 レース一覧 ${isoDate}`, {
+    cssPath,
+    meta: `<meta name="description" content="${SITE_DESCRIPTION}">`,
+  });
   html += `<section class="roi-summary"><h2>今日の回収率 (${isoDate})</h2><div class="roi-cards">`;
   html += renderRoiCards(dailyRoi, summarizeRaceStatus(races));
   html += `</div></section>`;

@@ -35,8 +35,8 @@ test('renderBlogPostPage embeds BlogPosting JSON-LD with the site as author/publ
   assert.equal(jsonLd['@type'], 'BlogPosting');
   assert.equal(jsonLd.headline, POST.title);
   assert.equal(jsonLd.url, 'https://example.jp/blog/2026-07-nar-sire-natsu.html');
-  assert.equal(jsonLd.author.name, 'けんちゃん馬券☆WEB');
-  assert.equal(jsonLd.publisher.name, 'けんちゃん馬券☆WEB');
+  assert.equal(jsonLd.author.name, 'けんちゃん馬券156');
+  assert.equal(jsonLd.publisher.name, 'けんちゃん馬券156');
 });
 
 test('renderBlogPostPage includes canonical link and body html', () => {
