@@ -469,7 +469,9 @@ function calculatePrediction({
     const juvenileSireRankBonus = Math.round(
       juvenileSireRankScore * ((youngRaceConfig.juvenileSireRankingBonusPct ?? 15) / 100)
     );
+    // @seq-note coreScore = 騎手 + 調教師 + 種牡馬 + カスタム + 若駒レース補正
     const coreScore = jScore + tScore + sScore + cScore + youngSireBoost + juvenileSireRankBonus;
+    // @seq-note scoringFactors（期間限定ボーナス4種と馬別ルール）を1つずつ compute して足す
     const factorResult = applyScoringFactors({
       factors: configuredFactors,
       row,
@@ -478,6 +480,7 @@ function calculatePrediction({
     });
     let satelliteBonus = factorResult.totalBonus;
     const satelliteBreakdown = { ...factorResult.breakdown };
+    // @seq-note satellites のボーナスを足す（capPct があれば coreScore の%で上限）
     for (const s of satellites) {
       const raw = s.bonuses.get(row.horse_number) || 0;
       const bonus = s.capPct != null
@@ -515,6 +518,7 @@ function calculatePrediction({
     };
   });
 
+  // @seq-note スコアの高い順に並べ、先頭を best（◎）にする
   calc.sort((a, b) => b.score - a.score || a.horse_number - b.horse_number);
   const best = calc[0];
 
