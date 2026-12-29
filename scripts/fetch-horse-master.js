@@ -3,14 +3,20 @@
  * fetch-horse-master.js
  * 出馬表の馬（racing_form の 馬名＋母名）を、JBIS の馬ID（10桁）に結びつけて horse_master に入れる。
  *
+ * 対象（どれか1つ）:
+ *   --winners=YYYYMMDD  その日の勝ち馬（cron: 夜、結果バッチのあと）
+ *   --entries=YYYYMMDD  その日の出走馬（cron: 朝、予想バッチで出馬表が入ったあと）
+ *   --all               出馬表にいる全頭（最後に走った日が新しい順。手で埋めるとき用）
+ * どれでも horse_master に登録済みの馬は飛ばすので、何度実行してもよい。
+ *
  * やり方:
- *   1. horse_master にまだ無い馬を、最後に走った日が新しい順に並べる（今日の出走馬が先）
+ *   1. 対象のうち horse_master にまだ無い馬を選ぶ
  *   2. JBIS の馬名検索（完全一致）を1回だけ取り、結果の行から 生年＋母（だめなら 生年＋父）で1頭に決める
  *   3. 決まらなかった馬は horse_master_miss に残し、--retry-days 日が過ぎるまで探し直さない
  *
  * Usage:
- *   node scripts/fetch-horse-master.js [--max-fetch=300] [--retry-days=30] [--dry-run]
- *     --max-fetch   1回の実行で JBIS にアクセスする上限（1頭1回）。cron で毎晩少しずつ進める
+ *   node scripts/fetch-horse-master.js (--winners=YYYYMMDD | --entries=YYYYMMDD | --all) [--max-fetch=600] [--retry-days=30] [--dry-run]
+ *     --max-fetch   1回の実行で JBIS にアクセスする上限（1頭1回）
  *     --retry-days  決まらなかった馬を探し直すまでの日数
  *     --dry-run     DB に書かない
  *
@@ -46,21 +52,43 @@ function isBlockError(e) {
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /**
- * まだ horse_master に無く、探し直す時期になった馬を、最後に走った日が新しい順に返す。
+ * 対象の絞り込み。date はその日のレース（race_id の先頭8桁）。
  */
-async function listTargets(conn, { limit, retryDays }) {
+function targetFilter(mode, date) {
+  if (mode === 'all') return { join: '', where: '', params: [] };
+  if (!/^\d{8}$/.test(String(date || ''))) throw new Error(`日付は YYYYMMDD: ${date}`);
+  const range = [`${date}0000`, `${date}9999`];
+  if (mode === 'entries') return { join: '', where: 'AND rf.race_id BETWEEN ? AND ?', params: range };
+  if (mode === 'winners') {
+    return {
+      join: `JOIN race_results rr ON rr.race_id = rf.race_id AND rr.horse_number = rf.horse_number
+                                  AND rr.official_finish_position = 1`,
+      where: 'AND rf.race_id BETWEEN ? AND ?',
+      params: range,
+    };
+  }
+  throw new Error(`対象が不明: ${mode}`);
+}
+
+/**
+ * 対象のうち、まだ horse_master に無く、探し直す時期になった馬を、最後に走った日が新しい順に返す。
+ */
+async function listTargets(conn, { mode = 'all', date, limit, retryDays }) {
+  const f = targetFilter(mode, date);
   const [rows] = await conn.query(
     `SELECT rf.horse_name, rf.dam, MAX(rf.birthyear) AS birthyear, MAX(rf.sire) AS sire, MAX(rf.race_id) AS last_race_id
        FROM racing_form rf
+       ${f.join}
        LEFT JOIN horse_master hm ON hm.form_name = rf.horse_name AND hm.form_dam_name = rf.dam
        LEFT JOIN horse_master_miss mm ON mm.form_name = rf.horse_name AND mm.form_dam_name = rf.dam
       WHERE hm.jbis_id IS NULL
         AND rf.horse_name <> '' AND rf.dam IS NOT NULL AND rf.dam <> ''
         AND (mm.form_name IS NULL OR mm.searched_at < DATE_SUB(NOW(), INTERVAL ? DAY))
+        ${f.where}
       GROUP BY rf.horse_name, rf.dam
       ORDER BY last_race_id DESC
       LIMIT ?`,
-    [retryDays, limit]
+    [retryDays, ...f.params, limit]
   );
   return rows;
 }
@@ -104,7 +132,15 @@ async function saveMiss(conn, target, reason, candidates) {
 }
 
 async function main() {
-  const maxFetch = Number(getOpt('max-fetch', '300'));
+  const winners = getOpt('winners', null);
+  const entries = getOpt('entries', null);
+  const all = process.argv.includes('--all');
+  if ([winners, entries, all].filter(Boolean).length !== 1) {
+    throw new Error('対象を1つ指定: --winners=YYYYMMDD / --entries=YYYYMMDD / --all');
+  }
+  const mode = winners ? 'winners' : entries ? 'entries' : 'all';
+  const date = winners || entries || null;
+  const maxFetch = Number(getOpt('max-fetch', '600'));
   const retryDays = Number(getOpt('retry-days', '30'));
   const dryRun = process.argv.includes('--dry-run');
   const restEvery = Number(getOpt('rest-every', '100'));
@@ -117,8 +153,9 @@ async function main() {
   let consecutiveErrors = 0;
 
   try {
-    const targets = await listTargets(conn, { limit: maxFetch, retryDays });
-    console.log(`[INFO] 今回の対象 ${targets.length} 頭（未登録 ${await countRemaining(conn)} 頭、最後に走った日が新しい順）`);
+    const targets = await listTargets(conn, { mode, date, limit: maxFetch, retryDays });
+    const label = { winners: `${date} の勝ち馬`, entries: `${date} の出走馬`, all: '出馬表の全頭' }[mode];
+    console.log(`[INFO] ${label}のうち未登録 ${targets.length} 頭（出馬表全体の未登録 ${await countRemaining(conn)} 頭）`);
 
     for (const t of targets) {
       const horse = { horseName: t.horse_name, birthYear: toBirthYear(t.birthyear), damName: t.dam, sireName: t.sire };
@@ -190,4 +227,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { listTargets, saveHit, saveMiss, looksLikeSearchResult, isBlockError };
+module.exports = { targetFilter, listTargets, saveHit, saveMiss, looksLikeSearchResult, isBlockError };

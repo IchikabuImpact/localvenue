@@ -82,3 +82,14 @@ test('pickRacehorse: 該当なし・決められないを区別する', () => {
   assert.equal(r.hit, null);
   assert.equal(r.reason, 'ambiguous');
 });
+
+test('targetFilter: 勝ち馬・出走馬はその日の race_id に絞り、勝ち馬は1着だけ', () => {
+  const { targetFilter } = require('../../../scripts/fetch-horse-master');
+  assert.deepEqual(targetFilter('entries', '20261229').params, ['202612290000', '202612299999']);
+  const w = targetFilter('winners', '20261229');
+  assert.match(w.join, /official_finish_position = 1/);
+  assert.deepEqual(w.params, ['202612290000', '202612299999']);
+  assert.deepEqual(targetFilter('all'), { join: '', where: '', params: [] });
+  assert.throws(() => targetFilter('winners', '2026-12-29'));
+  assert.throws(() => targetFilter('losers', '20261229'));
+});
