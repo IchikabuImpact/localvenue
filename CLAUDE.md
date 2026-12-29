@@ -29,6 +29,7 @@
 | 馬別ルール | 1頭ごとの加点ルール。テーブル `horse_win_pattern_rules`、予想の内訳では `horsePattern`。説明は `docs/HORSE_PATTERN_RULES.md` |
 | 調教師マスター | `trainer_master`（調教師1人1行）と `trainer_alias`（出馬表の略称との対応）。作るのは `scripts/import-trainer-master.js`。ブログ・分析用で、予想には使わない |
 | 調教師ランキング | `trainer_ranking`。予想の調教師スコアに使う。取得は `scripts/fetch-trainer-ranking.js`（手動） |
+| 競走馬マスター | `horse_master`（1頭1行、主キーは JBIS の馬ID）。出馬表とは馬名＋母名でつなぐ。作るのは `scripts/fetch-horse-master.js`（cron は `cron/horse-master.sh`、毎晩少しずつ。登録済みは飛ばす）。決まらなかった馬は `horse_master_miss` |
 | 予想バッチ | `scripts/daily-yosou-batch.js`（cron は `cron/yosou.sh`） |
 | 結果バッチ | `scripts/daily-result-batch.js`（cron は `cron/result.sh`）。結果の取得から回収率の集計まで |
 | 出馬表API | `scripts/api-server.js`。LAN内から curl で呼び、出馬表をローカルモデル向けの文章で返す。設定は `config/api.config.js`（開発用DB） |
