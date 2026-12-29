@@ -131,9 +131,17 @@ function buildSireRankingUrl(distance, conditionCode = 1, now = new Date(), seqn
   });
 }
 
-async function fetchHtml(url, { axiosClient = axios, retryMax = RETRY_MAX, retryDelayMs = RETRY_DELAY_MS, responseType } = {}) {
+/**
+ * JBIS のページを取る。呼ぶ側は先に jbis-throttle の waitForRateLimit() を呼んでおくこと。
+ * やり直すときは、ここで retryDelayMs の待ちに加えて waitForRateLimit() も通すので、
+ * やり直しも含めて送る間隔は7秒以上になる。応答が返るたびに markDone() で時刻を残す。
+ * limiter はテスト用の差し替え口。
+ */
+async function fetchHtml(url, { axiosClient = axios, retryMax = RETRY_MAX, retryDelayMs = RETRY_DELAY_MS, responseType, limiter } = {}) {
+  const throttle = limiter || require('../jbis-throttle');
   let lastErr;
   for (let attempt = 1; attempt <= retryMax; attempt += 1) {
+    if (attempt > 1) await throttle.waitForRateLimit();
     try {
       const res = await axiosClient.get(url, {
         ...(responseType ? { responseType } : {}),
@@ -147,14 +155,16 @@ async function fetchHtml(url, { axiosClient = axios, retryMax = RETRY_MAX, retry
         timeout: HTTP_TIMEOUT_MS,
         decompress: true,
       });
+      throttle.markDone();
       if (res.status !== 200) throw new Error(`HTTP ${res.status}`);
       return res.data;
     } catch (e) {
+      throttle.markDone();  // 失敗（エラー応答・タイムアウト）でも、次の待ちはここから数える
       lastErr = e;
       const status = e.response?.status;
       // 403 / 429 / 503 は WAF などに止められたしるし。やり直さず、全バッチで休む
       if (BLOCK_STATUSES.includes(status)) {
-        require('../jbis-throttle').markBlocked(`HTTP ${status}`);
+        throttle.markBlocked(`HTTP ${status}`);
         e.blocked = true;
         throw e;
       }

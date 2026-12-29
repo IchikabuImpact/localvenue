@@ -5,8 +5,9 @@
  * 設計:
  *   - 状態管理: /tmp/jbis-throttle.json（軽量・使い捨て・再起動で自動リセット）
  *   - リクエスト履歴: MySQL external_request_log テーブル（監査ログ）
- *   - レート制限: MIN_INTERVAL_MS(7秒) + ランダムジッター(0〜2秒)
- *     → 最速でも約7〜9秒間隔 ≒ 最大8リクエスト/分（< 10/分を保証）
+ *   - レート制限: 前のリクエストの応答が返ってから MIN_INTERVAL_MS(7秒) + ランダムジッター(0〜2秒) 空ける
+ *     → 送る間隔は必ず7秒以上 ≒ 最大8リクエスト/分（< 10/分を保証）。応答が遅くても詰まらない
+ *     エラー時のやり直しも fetchHtml がこの待ちを通すので、やり直しで詰まることもない
  *   - ブロック対策: 403 / 429 / 503 や確認ページが返ったら markBlocked() で
  *     COOLDOWN_FILE（logs/jbis-cooldown.json、再起動しても消えない）に「いつまで休むか」を書く。
  *     休み中は waitForRateLimit() が JbisCooldownError を投げ、JBIS を使う全バッチがアクセスしない。
@@ -113,6 +114,14 @@ async function waitForRateLimit() {
 }
 
 /**
+ * 応答が返ったとき（失敗でも）に呼ぶ。次の待ちを応答の時刻から数えるため。
+ */
+function markDone() {
+  const state = readState();
+  writeState({ ...state, lastRequestAt: Date.now() });
+}
+
+/**
  * リクエスト実行後に MySQL へ履歴を記録する。
  * @param {string} url  リクエストした URL
  * @param {boolean} success  成功フラグ（デフォルト true）
@@ -153,6 +162,6 @@ function showState() {
 }
 
 module.exports = {
-  waitForRateLimit, logRequest, showState, markBlocked, readCooldown, JbisCooldownError,
+  waitForRateLimit, markDone, logRequest, showState, markBlocked, readCooldown, JbisCooldownError,
   MIN_INTERVAL_MS, JITTER_MAX_MS, COOLDOWN_FILE,
 };
