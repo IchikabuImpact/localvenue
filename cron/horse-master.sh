@@ -1,27 +1,27 @@
 #!/bin/bash
 # =============================================================
 # horse-master.sh — 競走馬マスター（horse_master）に、その日の馬を JBIS の馬ID 付きで足す
-#   使い方: horse-master.sh winners  … 今日の勝ち馬（夜、結果バッチのあと。1日40頭ほど）
-#           horse-master.sh entries  … 今日の出走馬（朝、予想バッチで出馬表が入ったあと）
+#   使い方: horse-master.sh auto     … おまかせ（1時間ごと）。勝ち馬（今日・昨日）→ 前走勝ちの出走馬 → 残りの出走馬
+#           horse-master.sh winners  … 今日の勝ち馬だけ
+#           horse-master.sh entries  … 今日の出走馬だけ
 #   登録済みの馬は飛ばし、決まらなかった馬は30日たつまで探し直さないので、何度実行してもよい。
-#   出走馬は最初の数週間は1日数百頭、馬が一巡すると初出走の馬など1日十数頭に落ち着く見込み。
-#   JBIS へは7〜9秒に1回（jbis-throttle）、100回ごとに5分休む。600頭で約1時間45分。
+#   JBIS へは robots.txt（Crawl-delay: 600）に合わせて10〜11分に1回（jbis-throttle）。
+#   1回 MAX_FETCH 頭（既定5頭、約1時間）。1日に最大約130頭。
 #   JBIS に止められたしるし（403/429/503・確認ページ）があれば、すぐ止めて24時間すべての JBIS バッチを休ませる
 #   （logs/jbis-cooldown.json。早めたいときは消す）。
 #
 # crontab 設定例:
-#   10 23 * * * /home/ichikabu/projects/localvenue/cron/horse-master.sh winners
-#   15 8 * * * /home/ichikabu/projects/localvenue/cron/horse-master.sh entries
+#   5 * * * * /home/ichikabu/projects/localvenue/cron/horse-master.sh auto
 # =============================================================
 
 PROJECT=/home/ichikabu/projects/localvenue
 LOG=$PROJECT/logs/horse-master.log
 LOCK=/tmp/localvenue-horse-master.lock
-MAX_FETCH=${MAX_FETCH:-600}
+MAX_FETCH=${MAX_FETCH:-5}
 MODE=${1:-}
 case "$MODE" in
-  winners|entries) ;;
-  *) echo "usage: $0 winners|entries" >&2; exit 64 ;;
+  auto|winners|entries) ;;
+  *) echo "usage: $0 auto|winners|entries" >&2; exit 64 ;;
 esac
 YMD=$(TZ=Asia/Tokyo date '+%Y%m%d')
 

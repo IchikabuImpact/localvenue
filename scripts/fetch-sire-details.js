@@ -14,7 +14,7 @@
  *   node scripts/fetch-sire-details.js --bms [--bms-days=365]         # 出馬表に母父として出てくる馬の BMS成績を取る
  *     （--bms のときは種牡馬成績は取らない。基本情報が無ければそれも取る。--id と一緒に使うと、その馬の BMS成績も取る）
  *
- * JBIS へのアクセスは jbis-throttle（7〜9秒に1回）を守る。1頭あたり最大2回（基本情報・成績）。
+ * JBIS へのアクセスは jbis-throttle（10〜11分に1回、robots.txt の Crawl-delay: 600）を守る。1頭あたり最大2回（基本情報・成績）。
  */
 
 'use strict';

@@ -23,7 +23,7 @@ const {
 const DAY_MS = 86400000;
 
 /**
- * jbis-throttle（7〜9秒に1回）を守って JBIS を取りに行く関数と、使った回数を返す。
+ * jbis-throttle（10〜11分に1回、robots.txt の Crawl-delay: 600）を守って JBIS を取りに行く関数と、使った回数を返す。
  */
 function createJbisFetcher({ fetch = fetchHtml, limiter = throttle } = {}) {
   const state = { count: 0 };

@@ -103,7 +103,7 @@ for DIST in $DISTANCES; do
       echo "[WARN] 距離 ${DIST}m 条件 ${COND} の取得失敗。次へ続行。"
       SIRE_ERRORS=$((SIRE_ERRORS + 1))
     fi
-    # ※ JBIS への待機は jbis-throttle.js が自動制御（7〜9秒）するため sleep 不要
+    # ※ JBIS への待機は jbis-throttle.js が自動制御（robots.txt に合わせ10〜11分に1回）するため sleep 不要。全体で約9〜10時間かかる
   done
 done
 

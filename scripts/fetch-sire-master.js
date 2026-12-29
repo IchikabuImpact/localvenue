@@ -19,7 +19,7 @@
  *   - このスクリプトが、出馬表の父名を ID に結びつける
  *   - fetch-sire-details.js が、jbis_id をもとに足りない情報を埋める
  *
- * JBIS へのアクセスは jbis-throttle（7〜9秒に1回）を守る。1頭あたり最大3回（検索・基本情報・成績）。
+ * JBIS へのアクセスは jbis-throttle（10〜11分に1回、robots.txt の Crawl-delay: 600）を守る。1頭あたり最大3回（検索・基本情報・成績）。
  */
 
 'use strict';
