@@ -58,3 +58,17 @@ test('前日の日付', () => {
   assert.equal(previousYmd('20261229'), '20261228');
   assert.equal(previousYmd('20260101'), '20251231');
 });
+
+test('daysBefore は月・年をまたいでさかのぼる', () => {
+  const { daysBefore } = require('../../../scripts/fetch-horse-master');
+  assert.equal(daysBefore('20261230', 7), '20261223');
+  assert.equal(daysBefore('20260103', 7), '20251227');
+});
+
+test('おまかせは 勝ち馬(当日) → 勝ち馬(直近7日) → 前走勝ち → 出走馬 → その他 の順', () => {
+  const { autoSteps, targetFilter } = require('../../../scripts/fetch-horse-master');
+  const steps = autoSteps('20261230');
+  assert.deepEqual(steps.map((s) => s.mode), ['winners', 'winners', 'entries_won_last', 'entries', 'all']);
+  assert.deepEqual(targetFilter('winners', steps[1].date, steps[1].fromDate).params, ['202612230000', '202612299999']);
+  assert.throws(() => targetFilter('winners', '20261229', '2026122'), /YYYYMMDD/);
+});

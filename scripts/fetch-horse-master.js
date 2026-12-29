@@ -57,10 +57,12 @@ function isBlockError(e) {
 /**
  * 対象の絞り込み。date はその日のレース（race_id の先頭8桁）。
  */
-function targetFilter(mode, date) {
+function targetFilter(mode, date, fromDate) {
   if (mode === 'all') return { join: '', where: '', params: [] };
   if (!/^\d{8}$/.test(String(date || ''))) throw new Error(`日付は YYYYMMDD: ${date}`);
-  const range = [`${date}0000`, `${date}9999`];
+  if (fromDate != null && !/^\d{8}$/.test(String(fromDate))) throw new Error(`日付は YYYYMMDD: ${fromDate}`);
+  // fromDate があれば fromDate〜date の範囲（勝ち馬の振り返り用）
+  const range = [`${fromDate || date}0000`, `${date}9999`];
   if (mode === 'entries') return { join: '', where: 'AND rf.race_id BETWEEN ? AND ?', params: range };
   if (mode === 'entries_won_last') {
     // その日の出走馬のうち、その日より前の最後のレースで1着だった馬
@@ -88,8 +90,8 @@ function targetFilter(mode, date) {
 /**
  * 対象のうち、まだ horse_master に無く、探し直す時期になった馬を、最後に走った日が新しい順に返す。
  */
-async function listTargets(conn, { mode = 'all', date, limit, retryDays }) {
-  const f = targetFilter(mode, date);
+async function listTargets(conn, { mode = 'all', date, fromDate, limit, retryDays }) {
+  const f = targetFilter(mode, date, fromDate);
   const [rows] = await conn.query(
     `SELECT rf.horse_name, rf.dam, MAX(rf.birthyear) AS birthyear, MAX(rf.sire) AS sire, MAX(rf.race_id) AS last_race_id
        FROM racing_form rf
@@ -108,22 +110,37 @@ async function listTargets(conn, { mode = 'all', date, limit, retryDays }) {
   return rows;
 }
 
-function previousYmd(ymd) {
-  const d = new Date(Date.UTC(+ymd.slice(0, 4), +ymd.slice(4, 6) - 1, +ymd.slice(6, 8) - 1));
+function daysBefore(ymd, n) {
+  const d = new Date(Date.UTC(+ymd.slice(0, 4), +ymd.slice(4, 6) - 1, +ymd.slice(6, 8) - n));
   return d.toISOString().slice(0, 10).replace(/-/g, '');
 }
 
+function previousYmd(ymd) {
+  return daysBefore(ymd, 1);
+}
+
+/** 勝ち馬をさかのぼる日数。日付が変わった直後（その日の出馬表がまだ無い時間）も前の週の勝ち馬を拾う。 */
+const WINNER_LOOKBACK_DAYS = 7;
+
 /**
- * おまかせの順（勝ち馬 → 前走勝ちの出走馬 → 残りの出走馬）で、重ならないように limit 頭まで選ぶ。
+ * おまかせの順（勝ち馬（その日→直近7日の新しい順）→ 前走勝ちの出走馬 → 残りの出走馬 → その他の未登録馬）で、
+ * 重ならないように limit 頭まで選ぶ。最後の「その他」は空き枠を無駄にしないため（最後に走った日が新しい順）。
  */
-async function listAutoTargets(conn, { date, limit, retryDays }) {
-  const steps = [
-    ['winners', date], ['winners', previousYmd(date)], ['entries_won_last', date], ['entries', date],
+function autoSteps(date) {
+  return [
+    { mode: 'winners', date },
+    { mode: 'winners', date: previousYmd(date), fromDate: daysBefore(date, WINNER_LOOKBACK_DAYS) },
+    { mode: 'entries_won_last', date },
+    { mode: 'entries', date },
+    { mode: 'all', date },
   ];
+}
+
+async function listAutoTargets(conn, { date, limit, retryDays }) {
   const picked = new Map();
-  for (const [mode, d] of steps) {
+  for (const { mode, date: d, fromDate } of autoSteps(date)) {
     if (picked.size >= limit) break;
-    for (const t of await listTargets(conn, { mode, date: d, limit, retryDays })) {
+    for (const t of await listTargets(conn, { mode, date: d, fromDate, limit, retryDays })) {
       const key = `${t.horse_name}|${t.dam}`;
       if (!picked.has(key) && picked.size < limit) picked.set(key, { ...t, step: mode });
     }
@@ -240,7 +257,7 @@ async function main() {
       if (await saveHit(conn, t, hit, method)) {
         stats.found += 1;
         if (method === 'search_sire') stats.bySire += 1;
-        const why = { winners: '勝ち馬', entries_won_last: '前走勝ち', entries: '出走馬' }[t.step] || '';
+        const why = { winners: '勝ち馬', entries_won_last: '前走勝ち', entries: '出走馬', all: 'その他' }[t.step] || '';
         const note = method === 'search_sire' ? `、父で決定（母 出馬表 ${t.dam} / JBIS ${hit.damName}）` : '';
         console.log(`[OK] ${t.horse_name} → ${hit.jbisId}${why ? `（${why}${note}）` : note ? `（${note.slice(1)}）` : ''}`);
       } else {
@@ -262,4 +279,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { targetFilter, previousYmd, listAutoTargets, listTargets, saveHit, saveMiss, looksLikeSearchResult, isBlockError };
+module.exports = { targetFilter, previousYmd, daysBefore, autoSteps, listAutoTargets, listTargets, saveHit, saveMiss, looksLikeSearchResult, isBlockError };
