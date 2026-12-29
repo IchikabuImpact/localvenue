@@ -14,8 +14,11 @@
  *     --retry-days  決まらなかった馬を探し直すまでの日数
  *     --dry-run     DB に書かない
  *
- * JBIS へのアクセスは jbis-throttle（7〜9秒に1回）を守る。300頭で約40分。
- * 3回続けて取得に失敗したら、相手に負担をかけないようにその回は止める。
+ * WAF に止められないための決まり:
+ *   - jbis-throttle（7〜9秒に1回）を守る。--rest-every 回ごとに --rest-min 分休む（既定 100回ごとに5分）
+ *   - 403 / 429 / 503、または検索結果でないページ（確認ページなど）が返ったら、すぐ止めて
+ *     jbis-throttle の休み（24時間）を入れる。休み中は JBIS を使う全バッチがアクセスしない
+ *   - それ以外の失敗（タイムアウトなど）が3回続いたら、その回は止める
  */
 
 'use strict';
@@ -24,9 +27,23 @@ const mysql = require('mysql2/promise');
 const { getOpt } = require('./lib/shared/cli-utils');
 const { buildHorseSearchUrl } = require('./lib/ranking/sire-aei');
 const { createJbisFetcher } = require('./lib/ranking/sire-details');
+const throttle = require('./lib/jbis-throttle');
 const { parseRacehorseSearch, pickRacehorse, toBirthYear } = require('./lib/horse/horse-master');
 
 const MAX_CONSECUTIVE_ERRORS = 3;
+
+/**
+ * 馬名検索の結果ページらしいか。WAF の確認ページなどは 200 で返ることがあるので中身で見る。
+ */
+function looksLikeSearchResult(html) {
+  return typeof html === 'string' && html.includes('JBISサーチ') && html.includes('検索結果');
+}
+
+function isBlockError(e) {
+  return Boolean(e && (e.blocked || e.code === 'JBIS_COOLDOWN'));
+}
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /**
  * まだ horse_master に無く、探し直す時期になった馬を、最後に走った日が新しい順に返す。
@@ -90,6 +107,8 @@ async function main() {
   const maxFetch = Number(getOpt('max-fetch', '300'));
   const retryDays = Number(getOpt('retry-days', '30'));
   const dryRun = process.argv.includes('--dry-run');
+  const restEvery = Number(getOpt('rest-every', '100'));
+  const restMin = Number(getOpt('rest-min', '5'));
 
   const config = require('../config/config.js');
   const conn = await mysql.createConnection({ ...config.mysql, charset: 'utf8mb4' });
@@ -103,14 +122,30 @@ async function main() {
 
     for (const t of targets) {
       const horse = { horseName: t.horse_name, birthYear: toBirthYear(t.birthyear), damName: t.dam, sireName: t.sire };
+      if (jbis.count > 0 && jbis.count % restEvery === 0) {
+        console.log(`[INFO] ${jbis.count}回アクセスしたので${restMin}分休む`);
+        await sleep(restMin * 60000);
+      }
       let rows;
       try {
-        rows = parseRacehorseSearch(await jbis.fetchJbis(buildHorseSearchUrl(t.horse_name)));
+        const html = await jbis.fetchJbis(buildHorseSearchUrl(t.horse_name));
+        if (!looksLikeSearchResult(html)) {
+          throttle.markBlocked('検索結果でないページ');
+          const err = new Error('検索結果でないページが返った（WAF の確認ページの可能性）');
+          err.blocked = true;
+          throw err;
+        }
+        rows = parseRacehorseSearch(html);
         consecutiveErrors = 0;
       } catch (e) {
         stats.errors += 1;
         consecutiveErrors += 1;
         console.error(`[ERROR] ${t.horse_name}: ${e.message || e}`);
+        if (isBlockError(e)) {
+          console.error('[STOP] JBIS に止められたしるしがあるので、今回はここまで');
+          process.exitCode = 2;
+          break;
+        }
         if (consecutiveErrors >= MAX_CONSECUTIVE_ERRORS) {
           console.error(`[STOP] ${MAX_CONSECUTIVE_ERRORS}回続けて失敗したので今回はここまで`);
           break;
@@ -155,4 +190,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { listTargets, saveHit, saveMiss };
+module.exports = { listTargets, saveHit, saveMiss, looksLikeSearchResult, isBlockError };

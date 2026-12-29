@@ -9,6 +9,7 @@ const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML,
 const HTTP_TIMEOUT_MS = 30000;
 const RETRY_MAX = 3;
 const RETRY_DELAY_MS = 3000;
+const BLOCK_STATUSES = [403, 429, 503];
 
 function buildRankingUrl(params) {
   const q = new URLSearchParams(params);
@@ -151,6 +152,12 @@ async function fetchHtml(url, { axiosClient = axios, retryMax = RETRY_MAX, retry
     } catch (e) {
       lastErr = e;
       const status = e.response?.status;
+      // 403 / 429 / 503 は WAF などに止められたしるし。やり直さず、全バッチで休む
+      if (BLOCK_STATUSES.includes(status)) {
+        require('../jbis-throttle').markBlocked(`HTTP ${status}`);
+        e.blocked = true;
+        throw e;
+      }
       const wait = status === 429 ? retryDelayMs * attempt * 2 : retryDelayMs * attempt;
       console.warn(`[WARN] attempt ${attempt}/${retryMax} failed (${status || e.code || e.message}), retry in ${wait}ms...`);
       if (attempt < retryMax) await new Promise((resolve) => setTimeout(resolve, wait));

@@ -7,6 +7,9 @@
  *   - リクエスト履歴: MySQL external_request_log テーブル（監査ログ）
  *   - レート制限: MIN_INTERVAL_MS(7秒) + ランダムジッター(0〜2秒)
  *     → 最速でも約7〜9秒間隔 ≒ 最大8リクエスト/分（< 10/分を保証）
+ *   - ブロック対策: 403 / 429 / 503 や確認ページが返ったら markBlocked() で
+ *     COOLDOWN_FILE（logs/jbis-cooldown.json、再起動しても消えない）に「いつまで休むか」を書く。
+ *     休み中は waitForRateLimit() が JbisCooldownError を投げ、JBIS を使う全バッチがアクセスしない。
  *
  * 使い方:
  *   const { waitForRateLimit, logRequest } = require('./lib/jbis-throttle');
@@ -29,6 +32,39 @@ const SERVICE        = 'jbis';
 const MIN_INTERVAL_MS = 7000;  // 最低間隔: 7秒
 const JITTER_MAX_MS   = 2000;  // ランダム上乗せ: 0〜2秒（WAF対策）
 const STATE_FILE      = '/tmp/jbis-throttle.json';  // 使い捨て状態ファイル
+const COOLDOWN_FILE   = process.env.JBIS_COOLDOWN_FILE || path.resolve(__dirname, '../../logs/jbis-cooldown.json');
+const COOLDOWN_HOURS  = 24;  // ブロックされたら丸1日アクセスしない
+
+class JbisCooldownError extends Error {
+  constructor(cooldown) {
+    super(`JBIS は ${cooldown.until} まで休み中（理由: ${cooldown.reason}）。早めたいときは ${COOLDOWN_FILE} を消す`);
+    this.name = 'JbisCooldownError';
+    this.code = 'JBIS_COOLDOWN';
+  }
+}
+
+// -------- ブロック時の休み --------
+function readCooldown(now = Date.now()) {
+  try {
+    const c = JSON.parse(fs.readFileSync(COOLDOWN_FILE, 'utf8'));
+    if (c && Date.parse(c.until) > now) return c;
+  } catch { /* ファイルが無い・壊れている → 休みなし */ }
+  return null;
+}
+
+/**
+ * ブロックされたしるしを受けたときに呼ぶ。hours 時間、JBIS へのアクセスを全バッチで止める。
+ */
+function markBlocked(reason, hours = COOLDOWN_HOURS) {
+  const until = new Date(Date.now() + hours * 3600000).toISOString();
+  try {
+    fs.mkdirSync(path.dirname(COOLDOWN_FILE), { recursive: true });
+    fs.writeFileSync(COOLDOWN_FILE, JSON.stringify({ until, reason, at: new Date().toISOString() }), 'utf8');
+  } catch (e) {
+    console.warn(`[throttle] 休みファイル書き込み失敗: ${e.message}`);
+  }
+  console.error(`[throttle] JBIS からブロックのしるし（${reason}）。${until} まで JBIS へのアクセスを止めます`);
+}
 
 // -------- 状態ファイル読み書き --------
 function readState() {
@@ -54,6 +90,8 @@ function writeState(state) {
  * リクエスト直前に await waitForRateLimit() を呼ぶこと。
  */
 async function waitForRateLimit() {
+  const cooldown = readCooldown();
+  if (cooldown) throw new JbisCooldownError(cooldown);
   const state   = readState();
   const elapsed = Date.now() - state.lastRequestAt;
   const jitter  = Math.floor(Math.random() * JITTER_MAX_MS);
@@ -114,4 +152,7 @@ function showState() {
   );
 }
 
-module.exports = { waitForRateLimit, logRequest, showState, MIN_INTERVAL_MS, JITTER_MAX_MS };
+module.exports = {
+  waitForRateLimit, logRequest, showState, markBlocked, readCooldown, JbisCooldownError,
+  MIN_INTERVAL_MS, JITTER_MAX_MS, COOLDOWN_FILE,
+};
