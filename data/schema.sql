@@ -16,6 +16,73 @@
 /*!40111 SET @OLD_SQL_NOTES=@@SQL_NOTES, SQL_NOTES=0 */;
 
 --
+-- Table structure for table `analysis_runner`
+--
+
+DROP TABLE IF EXISTS `analysis_runner`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `analysis_runner` (
+  `race_id` bigint NOT NULL,
+  `horse_number` int NOT NULL,
+  `race_date` date NOT NULL,
+  `venue_code` tinyint unsigned NOT NULL,
+  `venue` varchar(16) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `race_no` tinyint unsigned NOT NULL,
+  `race_title` varchar(64) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `race_class` varchar(16) COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT 'C1/C2/C3/A・B/2歳/2歳新馬/3歳/重賞OP/他',
+  `distance_m` int DEFAULT NULL,
+  `track_condition` varchar(8) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `weather` varchar(8) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `heads` tinyint unsigned NOT NULL COMMENT '完走頭数',
+  `frame_number` int NOT NULL,
+  `horse_name` varchar(64) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `dam` varchar(64) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `sire` varchar(64) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `broodmare_sire` varchar(64) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `sire_sire` varchar(64) COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '父の父（祖父）',
+  `sire_line` varchar(32) COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '父の小系統（父と祖父までで判定）',
+  `sire_line_major` varchar(32) COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '父の大系統',
+  `bms_sire` varchar(64) COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '母父の父',
+  `bms_line` varchar(32) COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '母父の小系統',
+  `bms_line_major` varchar(32) COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '母父の大系統',
+  `sex` varchar(2) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `age` tinyint unsigned DEFAULT NULL,
+  `trainer_name` varchar(64) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `jockey_name` varchar(64) COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '実際に乗った騎手（所属・見習い印つき）',
+  `jockey` varchar(32) COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '所属・見習い印を外した騎手名',
+  `jockey_affiliation` varchar(16) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `jockey_away` tinyint(1) NOT NULL DEFAULT '0' COMMENT '騎手の所属が開催場と違う',
+  `apprentice` tinyint(1) NOT NULL DEFAULT '0',
+  `running_style` varchar(8) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `carried_weight` decimal(4,1) DEFAULT NULL,
+  `horse_weight` int DEFAULT NULL,
+  `horse_weight_diff` int DEFAULT NULL,
+  `finish_position` int NOT NULL,
+  `win` tinyint(1) NOT NULL,
+  `top3` tinyint(1) NOT NULL,
+  `win_payout` int NOT NULL DEFAULT '0' COMMENT '単勝払戻（100円あたり、負けは0）',
+  `place_payout` int NOT NULL DEFAULT '0' COMMENT '複勝払戻（100円あたり、圏外は0）',
+  `win_popularity` int DEFAULT NULL COMMENT '勝ち馬だけ入る',
+  `prev_race_id` bigint DEFAULT NULL,
+  `prev_finish_position` int DEFAULT NULL,
+  `prev_venue_code` tinyint unsigned DEFAULT NULL,
+  `prev_distance_m` int DEFAULT NULL,
+  `days_since_prev` int DEFAULT NULL,
+  `win_streak_before` int NOT NULL DEFAULT '0' COMMENT 'このレースの前までの連勝数',
+  PRIMARY KEY (`race_id`,`horse_number`),
+  KEY `idx_ar_venue_date` (`venue_code`,`race_date`),
+  KEY `idx_ar_sire` (`sire`),
+  KEY `idx_ar_bms` (`broodmare_sire`),
+  KEY `idx_ar_sire_line` (`sire_line`),
+  KEY `idx_ar_bms_line` (`bms_line`),
+  KEY `idx_ar_trainer` (`trainer_name`),
+  KEY `idx_ar_jockey` (`jockey`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  COMMENT='分析用の派生テーブル。scripts/build-analysis-runner.js で作り直す';
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
 -- Table structure for table `baba`
 --
 

@@ -40,7 +40,7 @@ test('ranking URL builders keep legacy query contract', () => {
   const peopleUrl = new URL(buildPeopleRankingUrl({ year: 2026, division: 3, ranking: '9' }));
   assert.equal(peopleUrl.searchParams.get('ranking'), '9');
   assert.equal(peopleUrl.searchParams.get('y2'), '2024');
-  const sireUrl = new URL(buildSireRankingUrl(1300, new Date('2026-05-29T00:00:00Z')));
+  const sireUrl = new URL(buildSireRankingUrl(1300, 1, new Date('2026-05-29T00:00:00Z')));
   assert.equal(sireUrl.searchParams.get('ranking'), '7');
   assert.equal(sireUrl.searchParams.get('distance_f'), '1300');
   assert.equal(sireUrl.searchParams.get('y_f'), '2025');
