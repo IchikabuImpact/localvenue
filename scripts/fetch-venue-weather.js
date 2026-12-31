@@ -152,12 +152,12 @@ async function main() {
     const m = a.match(/^--([a-z-]+)(?:=(.*))?$/);
     return m ? [m[1], m[2] ?? true] : [a, true];
   }));
+  if (args.hourly) return mainHourly(args, Boolean(args['dry-run']));
   const range = defaultRange();
   const from = String(args.from || range.from);
   const to = String(args.to || range.to);
   if (!/^\d{6}$/.test(from) || !/^\d{6}$/.test(to)) throw new Error('--from / --to は YYYYMM');
   const dryRun = Boolean(args['dry-run']);
-  if (args.hourly) return mainHourly(args, dryRun);
   const venues = Object.entries(VENUE_STATIONS).filter(([, v]) => !args.venue || v.venue === args.venue);
   if (!venues.length) throw new Error(`会場が見つからない: ${args.venue}`);
 
