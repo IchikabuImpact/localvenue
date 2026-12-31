@@ -7,7 +7,10 @@
  *   node scripts/fetch-venue-weather.js --venue=大井     会場を絞る
  *   node scripts/fetch-venue-weather.js --dry-run       DB に書かない
  *
- * 1リクエストで1観測所の1か月分。間隔は 5〜8 秒空ける。
+ *   node scripts/fetch-venue-weather.js --hourly                       開催のあった会場×日の1時間ごとの値（直近3日、未取得のみ）
+ *   node scripts/fetch-venue-weather.js --hourly --from=20260530 --to=20261231   日の範囲
+ *
+ * 日別は1リクエストで1観測所の1か月分、時別は1観測所の1日分。間隔は 5〜8 秒空ける。
  * 気温は会場に近い観測所の値（会場そのものの値ではない）。対応は VENUE_STATIONS。
  */
 const axios = require('axios');
@@ -38,9 +41,20 @@ const COLUMNS = {
   a: { precipitation: 1, avg: 4, max: 5, min: 6 },
 };
 
+/** 時別表の列の位置（0 が「時」） */
+const HOURLY_COLUMNS = {
+  s: { precipitation: 3, temp: 4, humidity: 7 },
+  a: { precipitation: 1, temp: 2, humidity: 5 },
+};
+
 function monthUrl({ prec, block, kind }, year, month) {
   const page = kind === 'a' ? 'daily_a1.php' : 'daily_s1.php';
   return `https://www.data.jma.go.jp/stats/etrn/view/${page}?prec_no=${prec}&block_no=${block}&year=${year}&month=${month}&day=&view=`;
+}
+
+function dayUrl({ prec, block, kind }, year, month, day) {
+  const page = kind === 'a' ? 'hourly_a1.php' : 'hourly_s1.php';
+  return `https://www.data.jma.go.jp/stats/etrn/view/${page}?prec_no=${prec}&block_no=${block}&year=${year}&month=${month}&day=${day}&view=`;
 }
 
 /**
@@ -71,6 +85,41 @@ function parseDailyPage(html, kind) {
     });
   }
   return rows;
+}
+
+/** 時別ページの HTML → [{ hour, temp, humidity, precipitation_mm }]（hour は 1〜24） */
+function parseHourlyPage(html, kind) {
+  const col = HOURLY_COLUMNS[kind];
+  const rows = [];
+  for (const tr of String(html).match(/<tr class="mtx"[^>]*>[\s\S]*?<\/tr>/g) || []) {
+    const cells = [...tr.matchAll(/<td[^>]*>([\s\S]*?)<\/td>/g)].map((m) => m[1]);
+    const hour = parseValue(cells[0]);
+    if (!Number.isInteger(hour) || hour < 1 || hour > 24) continue;
+    const hum = parseValue(cells[col.humidity]);
+    rows.push({
+      hour,
+      temp: parseValue(cells[col.temp]),
+      humidity: hum == null ? null : Math.round(hum),
+      precipitation_mm: parseValue(cells[col.precipitation], { zeroForNone: true }),
+    });
+  }
+  return rows;
+}
+
+/**
+ * 発走時刻（"15:25"）の気温・湿度を、前後の正時の値から直線で計算する。hourly は Map(hour → 行)。
+ */
+function valueAtPost(hourly, postTime, key) {
+  const m = String(postTime || '').match(/^(\d{1,2}):(\d{2})/);
+  if (!m || !hourly) return null;
+  const h = Number(m[1]);
+  const frac = Number(m[2]) / 60;
+  const a = hourly.get(h)?.[key];
+  const b = hourly.get(h + 1)?.[key];
+  if (a == null && b == null) return null;
+  if (a == null) return Number(b);
+  if (b == null || frac === 0) return Number(a);
+  return Math.round((Number(a) + (Number(b) - Number(a)) * frac) * 10) / 10;
 }
 
 function monthsBetween(from, to) {
@@ -108,6 +157,7 @@ async function main() {
   const to = String(args.to || range.to);
   if (!/^\d{6}$/.test(from) || !/^\d{6}$/.test(to)) throw new Error('--from / --to は YYYYMM');
   const dryRun = Boolean(args['dry-run']);
+  if (args.hourly) return mainHourly(args, dryRun);
   const venues = Object.entries(VENUE_STATIONS).filter(([, v]) => !args.venue || v.venue === args.venue);
   if (!venues.length) throw new Error(`会場が見つからない: ${args.venue}`);
 
@@ -156,6 +206,69 @@ async function main() {
   console.log(`[DONE] 気象庁アクセス ${requests} / 保存 ${saved} 日分 / エラー ${errors}`);
 }
 
+function ymdDash(s) {
+  const t = String(s).replace(/-/g, '');
+  if (!/^\d{8}$/.test(t)) throw new Error(`日付は YYYYMMDD: ${s}`);
+  return `${t.slice(0, 4)}-${t.slice(4, 6)}-${t.slice(6, 8)}`;
+}
+
+/** 開催のあった会場×日のうち、まだ24時間分そろっていないものの1時間ごとの値を取る */
+async function mainHourly(args, dryRun) {
+  const jstNow = new Date(Date.now() + 9 * 3600 * 1000);
+  const today = jstNow.toISOString().slice(0, 10);
+  const daysAgo = (n) => new Date(jstNow.getTime() - n * 86400000).toISOString().slice(0, 10);
+  const from = args.from ? ymdDash(args.from) : daysAgo(3);
+  const to = args.to ? ymdDash(args.to) : daysAgo(1);
+  const config = require('../config/config');
+  const conn = await mysql.createConnection(config.mysql);
+  let requests = 0;
+  let saved = 0;
+  let errors = 0;
+  try {
+    const [targets] = await conn.query(
+      `SELECT DISTINCT DATE_FORMAT(STR_TO_DATE(LEFT(ri.race_id, 8), '%Y%m%d'), '%Y-%m-%d') AS d, CAST(RIGHT(ri.race_id, 2) AS UNSIGNED) AS v
+         FROM race_info ri
+        WHERE LEFT(ri.race_id, 8) BETWEEN ? AND ?
+          AND (SELECT COUNT(*) FROM venue_weather_hourly h
+                WHERE h.venue_code = CAST(RIGHT(ri.race_id, 2) AS UNSIGNED)
+                  AND h.obs_date = STR_TO_DATE(LEFT(ri.race_id, 8), '%Y%m%d')) < 24
+        ORDER BY d, v`,
+      [from.replace(/-/g, ''), to.replace(/-/g, '')]
+    );
+    const list = targets.filter((t) => t.d < today && VENUE_STATIONS[t.v] && (!args.venue || VENUE_STATIONS[t.v].venue === args.venue));
+    console.log(`[INFO] 時別の対象 ${list.length} 会場日（${from}〜${to}）`);
+    for (const t of list) {
+      const st = VENUE_STATIONS[t.v];
+      const [y, mo, d] = t.d.split('-').map(Number);
+      if (requests > 0) await sleep(5000 + Math.floor(Math.random() * 3000));
+      requests += 1;
+      let rows;
+      try {
+        const res = await axios.get(dayUrl(st, y, mo, d), { timeout: 30000, headers: { 'User-Agent': 'localvenue-weather/1.0' }, responseType: 'text' });
+        rows = parseHourlyPage(res.data, st.kind);
+        errors = 0;
+      } catch (e) {
+        errors += 1;
+        console.error(`[ERROR] ${t.d} ${st.venue}(${st.station}): ${e.message}`);
+        if (errors >= 3) throw new Error('エラーが3回続いたので止めます');
+        continue;
+      }
+      console.log(`[OK] ${t.d} ${st.venue}(${st.station}) ${rows.length} 時間`);
+      if (dryRun || !rows.length) continue;
+      await conn.query(
+        `INSERT INTO venue_weather_hourly (venue_code, obs_date, hour, station_name, temp, humidity, precipitation_mm, fetched_at)
+         VALUES ? ON DUPLICATE KEY UPDATE station_name=VALUES(station_name), temp=VALUES(temp), humidity=VALUES(humidity),
+           precipitation_mm=VALUES(precipitation_mm), fetched_at=VALUES(fetched_at)`,
+        [rows.map((r) => [t.v, t.d, r.hour, st.station, r.temp, r.humidity, r.precipitation_mm, new Date()])]
+      );
+      saved += rows.length;
+    }
+  } finally {
+    await conn.end();
+  }
+  console.log(`[DONE] 気象庁アクセス ${requests} / 保存 ${saved} 時間分`);
+}
+
 if (require.main === module) {
   main().catch((e) => {
     console.error(e.message);
@@ -163,4 +276,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { VENUE_STATIONS, parseDailyPage, parseValue, monthUrl, monthsBetween, defaultRange };
+module.exports = { VENUE_STATIONS, parseDailyPage, parseHourlyPage, parseValue, valueAtPost, monthUrl, dayUrl, monthsBetween, defaultRange };

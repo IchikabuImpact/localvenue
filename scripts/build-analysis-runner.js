@@ -12,6 +12,7 @@
 const mysql = require('mysql2/promise');
 const config = require('../config/config');
 const { buildFatherLookup, fatherOf, sireLine } = require('./lib/sire-line');
+const { valueAtPost } = require('./fetch-venue-weather');
 
 /** 出馬表・結果の会場表記の別名（JBIS 等の表記 → 開催場） */
 const AFFILIATION_ALIAS = { 小林: '大井', 西脇: '園田' };
@@ -48,7 +49,7 @@ function daysBetween(a, b) {
 /**
  * 結果の行（race_id 昇順）から analysis_runner の行を作る。DB に依存しないのでテストできる。
  */
-function buildRows({ results, payouts, info, venues, father = new Map(), weather = new Map() }) {
+function buildRows({ results, payouts, info, venues, father = new Map(), weather = new Map(), hourly = new Map() }) {
   const lineCache = new Map();
   const lineOf = (name) => {
     if (!name) return { sire: null, line: null, major: null };
@@ -80,6 +81,7 @@ function buildRows({ results, payouts, info, venues, father = new Map(), weather
     const isWin = r.official_finish_position === 1;
     const sa = String(r.sex_age || '');
     const wx = weather.get(`${venueCode}|${ymdToDate(ymd)}`) || {};
+    const hx = hourly.get(`${venueCode}|${ymdToDate(ymd)}`);
     const sl = lineOf(r.sire);
     const bl = lineOf(r.broodmare_sire);
     rows.push({
@@ -89,6 +91,7 @@ function buildRows({ results, payouts, info, venues, father = new Map(), weather
       venue_code: venueCode,
       venue,
       race_no: Number(id.slice(8, 10)),
+      post_time: ri.race_start_time || null,
       race_title: ri.race_title || null,
       race_class: raceClass(ri.race_title),
       distance_m: ri.distance_m || null,
@@ -98,6 +101,8 @@ function buildRows({ results, payouts, info, venues, father = new Map(), weather
       temp_max: wx.temp_max ?? null,
       temp_min: wx.temp_min ?? null,
       precipitation_mm: wx.precipitation_mm ?? null,
+      temp_at_post: valueAtPost(hx, ri.race_start_time, 'temp'),
+      humidity_at_post: hx ? (v => v == null ? null : Math.round(v))(valueAtPost(hx, ri.race_start_time, 'humidity')) : null,
       heads: heads.get(id),
       frame_number: r.frame_number,
       horse_name: r.horse_name,
@@ -146,6 +151,17 @@ function buildRows({ results, payouts, info, venues, father = new Map(), weather
   return rows;
 }
 
+/** venue_weather_hourly の行 → Map("会場|日付" → Map(時 → 行)) */
+function groupHourly(rows) {
+  const out = new Map();
+  for (const r of rows) {
+    const k = `${r.venue_code}|${r.d}`;
+    if (!out.has(k)) out.set(k, new Map());
+    out.get(k).set(Number(r.hour), r);
+  }
+  return out;
+}
+
 async function main() {
   const conn = await mysql.createConnection(config.mysql);
   try {
@@ -161,9 +177,12 @@ async function main() {
     const [payouts] = await conn.query(
       "SELECT race_id, bet_type, horse_number, payout, popularity FROM race_payouts WHERE bet_type IN ('WIN','PLACE')"
     );
-    const [infoRows] = await conn.query('SELECT race_id, race_title, distance_m, track_condition, weather FROM race_info');
+    const [infoRows] = await conn.query('SELECT race_id, race_title, distance_m, track_condition, weather, race_start_time FROM race_info');
     const [venueRows] = await conn.query('SELECT baba_code, venue FROM venue_master');
     const [sireRows] = await conn.query('SELECT sire_name, form_name, father_name FROM sire_master');
+    const [hourlyRows] = await conn.query(
+      "SELECT venue_code, DATE_FORMAT(obs_date, '%Y-%m-%d') AS d, hour, temp, humidity FROM venue_weather_hourly"
+    );
     const [weatherRows] = await conn.query(
       "SELECT venue_code, DATE_FORMAT(obs_date, '%Y-%m-%d') AS d, temp_avg, temp_max, temp_min, precipitation_mm FROM venue_weather_daily"
     );
@@ -174,6 +193,7 @@ async function main() {
       venues: new Map(venueRows.map((v) => [Number(v.baba_code), v.venue])),
       father: buildFatherLookup(sireRows),
       weather: new Map(weatherRows.map((w) => [`${w.venue_code}|${w.d}`, w])),
+      hourly: groupHourly(hourlyRows),
     });
 
     const cols = Object.keys(rows[0] || {});
@@ -200,4 +220,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { buildRows, raceClass, parseJockey };
+module.exports = { buildRows, raceClass, parseJockey, groupHourly };

@@ -28,3 +28,18 @@ test('月の範囲・既定の範囲・URL', () => {
   assert.match(monthUrl(VENUE_STATIONS[20], 2026, 12), /daily_s1\.php\?prec_no=44&block_no=47662&year=2026&month=12/);
   assert.match(monthUrl(VENUE_STATIONS[11], 2026, 12), /daily_a1\.php\?prec_no=33&block_no=0236/);
 });
+
+test('時別表（s1/a1）と発走時刻の気温', () => {
+  const { parseHourlyPage, valueAtPost } = require('../../../scripts/fetch-venue-weather');
+  const s = row(['15', '1001.3', '1004.3', '0.5', '6.6', '6.2', '9.5', '97']) + row(['16', '1000.7', '1003.7', '1.0', '5.7', '5.1', '8.8', '96']);
+  const rows = parseHourlyPage(s, 's');
+  assert.deepEqual(rows[0], { hour: 15, temp: 6.6, humidity: 97, precipitation_mm: 0.5 });
+  const a = parseHourlyPage(row(['15', '2.0', '0.3', '-0.1', '6.1', '97']), 'a');
+  assert.deepEqual(a[0], { hour: 15, temp: 0.3, humidity: 97, precipitation_mm: 2 });
+  const byHour = new Map(rows.map((r) => [r.hour, r]));
+  assert.equal(valueAtPost(byHour, '15:30', 'temp'), 6.2);
+  assert.equal(valueAtPost(byHour, '15:00', 'temp'), 6.6);
+  assert.equal(valueAtPost(byHour, '16:40', 'temp'), 5.7); // 17時が無ければ16時の値
+  assert.equal(valueAtPost(byHour, null, 'temp'), null);
+  assert.equal(valueAtPost(undefined, '15:00', 'temp'), null);
+});
