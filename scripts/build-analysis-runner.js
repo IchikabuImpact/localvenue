@@ -2,7 +2,7 @@
 /**
  * 分析用テーブル analysis_runner を作り直す。
  *
- * 出馬表・結果・払戻・レース情報を1頭1行にまとめ、前走着順・連勝数・休み明け日数も付ける。
+ * 出馬表・結果・払戻・レース情報を1頭1行にまとめ、前走着順・連勝数・休み明け日数・開催日の気温も付ける。
  * 元データから何度でも作れる派生データなので、毎回全件入れ替える。
  *
  *   node scripts/build-analysis-runner.js
@@ -48,7 +48,7 @@ function daysBetween(a, b) {
 /**
  * 結果の行（race_id 昇順）から analysis_runner の行を作る。DB に依存しないのでテストできる。
  */
-function buildRows({ results, payouts, info, venues, father = new Map() }) {
+function buildRows({ results, payouts, info, venues, father = new Map(), weather = new Map() }) {
   const lineCache = new Map();
   const lineOf = (name) => {
     if (!name) return { sire: null, line: null, major: null };
@@ -79,6 +79,7 @@ function buildRows({ results, payouts, info, venues, father = new Map() }) {
     const k = `${id}-${r.horse_number}`;
     const isWin = r.official_finish_position === 1;
     const sa = String(r.sex_age || '');
+    const wx = weather.get(`${venueCode}|${ymdToDate(ymd)}`) || {};
     const sl = lineOf(r.sire);
     const bl = lineOf(r.broodmare_sire);
     rows.push({
@@ -93,6 +94,10 @@ function buildRows({ results, payouts, info, venues, father = new Map() }) {
       distance_m: ri.distance_m || null,
       track_condition: ri.track_condition || null,
       weather: ri.weather || null,
+      temp_avg: wx.temp_avg ?? null,
+      temp_max: wx.temp_max ?? null,
+      temp_min: wx.temp_min ?? null,
+      precipitation_mm: wx.precipitation_mm ?? null,
       heads: heads.get(id),
       frame_number: r.frame_number,
       horse_name: r.horse_name,
@@ -159,12 +164,16 @@ async function main() {
     const [infoRows] = await conn.query('SELECT race_id, race_title, distance_m, track_condition, weather FROM race_info');
     const [venueRows] = await conn.query('SELECT baba_code, venue FROM venue_master');
     const [sireRows] = await conn.query('SELECT sire_name, form_name, father_name FROM sire_master');
+    const [weatherRows] = await conn.query(
+      "SELECT venue_code, DATE_FORMAT(obs_date, '%Y-%m-%d') AS d, temp_avg, temp_max, temp_min, precipitation_mm FROM venue_weather_daily"
+    );
     const rows = buildRows({
       results,
       payouts,
       info: new Map(infoRows.map((i) => [String(i.race_id), i])),
       venues: new Map(venueRows.map((v) => [Number(v.baba_code), v.venue])),
       father: buildFatherLookup(sireRows),
+      weather: new Map(weatherRows.map((w) => [`${w.venue_code}|${w.d}`, w])),
     });
 
     const cols = Object.keys(rows[0] || {});

@@ -27,6 +27,7 @@ const DIMENSIONS = {
   venue: '会場', race_class: 'クラス', distance_m: '距離', track_condition: '馬場', weather: '天候', race_no: 'レース番号',
   frame_number: '枠', horse_number: '馬番', running_style: '脚質', sex: '性', age: '年齢', heads: '頭数',
   prev_finish_position: '前走着順', win_streak_before: 'それまでの連勝数',
+  temp_band: '日平均気温の帯（5℃刻み）',
 };
 
 function parseArgs(argv) {

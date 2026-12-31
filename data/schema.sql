@@ -34,6 +34,11 @@ CREATE TABLE `analysis_runner` (
   `distance_m` int DEFAULT NULL,
   `track_condition` varchar(8) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `weather` varchar(8) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `temp_avg` decimal(4,1) DEFAULT NULL COMMENT '開催日の日平均気温（venue_weather_daily）',
+  `temp_max` decimal(4,1) DEFAULT NULL,
+  `temp_min` decimal(4,1) DEFAULT NULL,
+  `precipitation_mm` decimal(5,1) DEFAULT NULL COMMENT '開催日の日降水量',
+  `temp_band` varchar(16) COLLATE utf8mb4_unicode_ci GENERATED ALWAYS AS (if((`temp_avg` is null),NULL,concat(lpad((floor((`temp_avg` / 5)) * 5),3,_utf8mb4' '),_utf8mb4'〜',((floor((`temp_avg` / 5)) * 5) + 5),_utf8mb4'℃'))) VIRTUAL COMMENT '日平均気温の帯（5℃刻み）',
   `heads` tinyint unsigned NOT NULL COMMENT '完走頭数',
   `frame_number` int NOT NULL,
   `horse_name` varchar(64) COLLATE utf8mb4_unicode_ci NOT NULL,
@@ -686,6 +691,27 @@ CREATE TABLE `venue_master` (
   PRIMARY KEY (`baba_code`),
   UNIQUE KEY `uk_rakuten_baba_code` (`rakuten_baba_code`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
+-- Table structure for table `venue_weather_daily`
+--
+
+DROP TABLE IF EXISTS `venue_weather_daily`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `venue_weather_daily` (
+  `venue_code` tinyint unsigned NOT NULL COMMENT 'venue_master.baba_code',
+  `obs_date` date NOT NULL,
+  `station_name` varchar(32) COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '気象庁の観測所名',
+  `temp_avg` decimal(4,1) DEFAULT NULL COMMENT '日平均気温（℃）',
+  `temp_max` decimal(4,1) DEFAULT NULL COMMENT '日最高気温（℃）',
+  `temp_min` decimal(4,1) DEFAULT NULL COMMENT '日最低気温（℃）',
+  `precipitation_mm` decimal(5,1) DEFAULT NULL COMMENT '日降水量（mm）',
+  `fetched_at` datetime NOT NULL,
+  PRIMARY KEY (`venue_code`,`obs_date`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  COMMENT='会場ごとの日別気温（気象庁の観測所の値）';
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
