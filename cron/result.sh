@@ -67,4 +67,8 @@ echo "[$(date '+%Y-%m-%d %H:%M:%S')] health-check 終了"
 echo "[$(date '+%Y-%m-%d %H:%M:%S')] git push 開始"
 bash "$PROJECT/cron/autoupdate.sh"
 
+# 分析用テーブル（回収率ランキング・MCP の元）を作り直す。失敗しても結果バッチは成功扱い
+echo "[$(date '+%Y-%m-%d %H:%M:%S')] analysis_runner 作り直し 開始"
+node scripts/build-analysis-runner.js || echo "[WARN] analysis_runner の作り直しに失敗"
+
 echo "[$(date '+%Y-%m-%d %H:%M:%S')] 結果バッチ 全工程 完了"

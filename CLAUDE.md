@@ -30,6 +30,7 @@
 | 調教師マスター | `trainer_master`（調教師1人1行）と `trainer_alias`（出馬表の略称との対応）。作るのは `scripts/import-trainer-master.js`。ブログ・分析用で、予想には使わない |
 | 調教師ランキング | `trainer_ranking`。予想の調教師スコアに使う。取得は `scripts/fetch-trainer-ranking.js`（手動） |
 | 競走馬マスター | `horse_master`（1頭1行、主キーは JBIS の馬ID）。出馬表とは馬名＋母名でつなぐ。作るのは `scripts/fetch-horse-master.js`（cron は `cron/horse-master.sh auto`、1時間ごとに5頭。勝ち馬（直近7日）→ 前走勝ちの出走馬 → 残りの出走馬 → その他の未登録馬。登録済みは飛ばす）。決まらなかった馬は `horse_master_miss` |
+| 回収率ランキング | 分析用テーブル `analysis_runner`（1頭1行。出馬表・結果・単複払戻・前走・連勝・父と母父の系統（祖父まで、`scripts/lib/sire-line.js`））から集計。作り直しは `scripts/build-analysis-runner.js`（結果バッチの最後に自動）。CLI は `scripts/roi-ranking.js --by=sire --from=YYYYMMDD`、MCP は `scripts/mcp-analysis-server.js`（stdio、ツール `roi_ranking`） |
 | 予想バッチ | `scripts/daily-yosou-batch.js`（cron は `cron/yosou.sh`） |
 | 結果バッチ | `scripts/daily-result-batch.js`（cron は `cron/result.sh`）。結果の取得から回収率の集計まで |
 | 出馬表API | `scripts/api-server.js`。LAN内から curl で呼び、出馬表をローカルモデル向けの文章で返す。設定は `config/api.config.js`（開発用DB） |
